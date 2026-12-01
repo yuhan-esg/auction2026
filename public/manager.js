@@ -55,7 +55,10 @@ function build() {
   $("#app").innerHTML = `<div class="mg">
     <div class="mg-pn"><h4>라이브 품목 순서 <span>누르면 그 품목으로</span></h4><div class="mg-ol" id="mgList"></div>
       <div class="row" style="margin-top:10px"><button class="mg-sb" id="mgLater">⏭ 지금 품목 나중에</button></div>
-      <h4 style="margin-top:16px">방송 미리보기 <span>참여자와 같은 지연</span></h4><div class="lvp-vid" id="mgPrev" style="border-radius:12px"></div></div>
+      <h4 style="margin-top:16px">방송 미리보기 <span>참여자와 같은 지연</span></h4><div class="lvp-vid" id="mgPrev" style="border-radius:12px"></div>
+      <h4 style="margin-top:16px">방송 정리 <span>테스트 후·방송 후</span></h4>
+      <div class="row" style="gap:6px"><button class="mg-sb" id="mgClear">채팅창 비우기</button><button class="mg-sb mg-danger" id="mgReset">방송 초기화</button></div>
+      <p class="mg-hint" style="margin-top:6px">· 채팅창 비우기: 채팅만 지워요.<br>· 방송 초기화: 라이브 품목의 손들기·낙찰 기록과 채팅을 지우고 방송 전으로 돌려요.</p></div>
     <div class="mg-pn" id="mgCenter"></div>
     <div class="mg-pn mg-chat"><h4>실시간 채팅 <span>메시지에 마우스를 올리면 관리 버튼</span></h4>
       <div class="lvp-msgs" id="mgMsgs"></div>
@@ -66,6 +69,15 @@ function build() {
   $("#mgIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); say($("#mgIn").value.trim()); } });
   $$("[data-q]").forEach((b) => (b.onclick = () => say(b.dataset.q)));
   $("#mgLater").onclick = () => act("later", {}, "맨 뒤로 미뤘어요");
+  $("#mgClear").onclick = async () => {
+    if (await modal({ title: "채팅창 비우기", body: "모든 참여자 화면에서 지금까지의 채팅이 지워져요.\n손들기(입찰)와 낙찰 기록은 그대로 남아요.", ok: "비우기", danger: true })) act("chatclear", {}, "채팅창을 비웠어요");
+  };
+  $("#mgReset").onclick = async () => {
+    const v = await modal({ title: "방송 초기화", body: "라이브 품목의 손들기·낙찰 기록과 채팅이 모두 지워지고\n방송 전 상태로 돌아가요. 되돌릴 수 없어요.\n실제 방송이 끝난 뒤에는 누르지 마세요.\n\n계속하려면 아래에 ‘초기화’를 입력하세요.", ok: "초기화", danger: true, input: "초기화" });
+    if (v == null) return;
+    if (v !== "초기화") return toast("확인 문구가 일치하지 않습니다");
+    act("reset", { confirm: v }, "방송 전 상태로 돌렸어요");
+  };
   // 채팅 관리 버튼 (일반 채팅에만)
   const box = $("#mgMsgs");
   new MutationObserver(() => {
@@ -126,7 +138,7 @@ function render() {
     </div>
     <div class="mg-ctl">
       <button class="mg-cb mg-c1" id="cOpen" ${can.open && !M.busy ? "" : "disabled"}>▶ ${ph === "paused" ? "다시 시작" : "입찰 시작"}<small>${!lv.on ? "먼저 ‘방송 시작’을 눌러 주세요" : ph === "open" || ph === "countdown" ? "진행 중이에요" : ph === "closed" ? "마감됐어요" : "채팅에 시작 안내가 올라가요"}</small></button>
-      <button class="mg-cb mg-c2" id="cCd" ${can.cd && !M.busy ? "" : "disabled"}>⏰ ${ph === "countdown" ? `마감까지 ${cdLeft}초` : "마감 카운트다운"}<small>5초 뒤 자동 마감 · 그 사이 손들면 다시 5초</small></button>
+      <button class="mg-cb mg-c2" id="cCd" ${can.cd && !M.busy ? "" : "disabled"}>${ph === "countdown" ? `<span class="mg-cdn">${cdLeft}</span>` : "⏰ 마감 카운트다운"}<small>5초 뒤 자동 마감 · 그 사이 손들면 다시 5초</small></button>
       <button class="mg-cb mg-c3" id="cNext" ${can.next && lv.next && !M.busy ? "" : "disabled"}>다음 품목 ▶<small>${lv.next ? esc(lv.next.name) : "남은 품목 없음"}</small></button>
     </div>
     <h4 style="margin:18px 0 0">호가 단위 <span>지금 ${won(step)} · 바꾸면 채팅에 자동 안내</span></h4>

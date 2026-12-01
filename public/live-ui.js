@@ -21,10 +21,10 @@ export function chatNode(m, { mePid = null, admin = false } = {}) {
   const el = document.createElement("div");
   el.dataset.id = m.id;
   const mine = mePid && m.mine === mePid;
-  el.className = `cm ${m.kind}${mine && m.kind === "chat" ? " me" : ""}`;
+  el.className = `cm ${m.kind}${mine && m.kind === "chat" ? " me" : ""}${m.tone ? " tone-" + m.tone : ""}`;
   const who = admin && m.emp && m.kind !== "ann" && m.kind !== "sys" ? m.emp : mine ? "나" : m.who;
   if (m.kind === "bid") el.innerHTML = mine ? `✋ 내가 손들었어요 <b>${won(m.amount)}</b>` : `✋ ${esc(who)} 님 <b>${won(m.amount)}</b>`;
-  else if (m.kind === "ann") el.innerHTML = `<span class="u">📢 매니저</span>${esc(m.text)}`;
+  else if (m.kind === "ann") el.innerHTML = `<span class="u">매니저</span>${esc(m.text)}`;
   else if (m.kind === "sys") el.textContent = m.text;
   else el.innerHTML = `<span class="u">${esc(who)}</span>${esc(m.text)}`;
   return el;

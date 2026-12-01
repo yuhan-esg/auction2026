@@ -1,5 +1,5 @@
 import { $, $$, esc, won, fmtDT, fmtDTs, fmtDTfull, countdown, digits, toast, modal, GIFT_PH, imgUrl, connectLive, applyFavicon, splitTime, pad } from "./common.js";
-import { thumbTag, phaseText, chatAppend, chatReset, floatReacts } from "./live-ui.js";
+import { thumbTag, phaseText, chatAppend, chatReset } from "./live-ui.js";
 
 const LS = "auction.session.v1";
 const S = {
@@ -75,6 +75,7 @@ async function boot() {
   });
   window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
   setInterval(tick, 1000);
+  setInterval(() => { if (S.live && S.live.phase === "countdown" && route().v === "live") updateLive(); }, 200);
   render();
 }
 async function loadMy() {
@@ -540,8 +541,6 @@ function onLiveMsg(d) {
     $(`#lvMsgs [data-id="${d.id}"]`)?.remove();
   } else if (d.type === "chatreload") {
     if (route().v === "live") loadChat();
-  } else if (d.type === "react") {
-    floatReacts($("#lvFloats"), d.c);
   }
 }
 // 목록 맨 위 예고 카드
@@ -556,7 +555,7 @@ function renderPromo() {
     const it = lv.item;
     const closed = it && lv.phase === "closed";
     el.innerHTML = `<div class="lv-promo on"><div class="lv-on-l">
-        <div><span class="lv-k"><i></i>지금 라이브 중</span>${lv.viewers > 0 ? `<span class="lv-viewers">👀 ${lv.viewers}명 시청 중</span>` : ""}</div>
+        <div><span class="lv-k"><i></i>지금 라이브 중</span>${S.me?.isAdmin && lv.viewers > 0 ? `<span class="lv-viewers">👀 ${lv.viewers}명 시청 중 <small>(관리자만 보여요)</small></span>` : ""}</div>
         <h3>라이브 경매가 진행 중이에요!</h3>
         ${it ? `<div class="lv-now">${thumbTag(it)}<div class="lv-now-t"><small>${closed ? "방금 끝난 물품" : "지금 경매 중"} · ${it.index}/${it.total}번째</small><b>${esc(it.name)}</b></div>
           <div class="lv-now-p"><small>${closed ? (it.state === "sold" ? "낙찰가" : "유찰") : it.top ? "현재 최고가" : "시작가"}</small><b>${closed && it.state !== "sold" ? "-" : won(it.top ? it.top.amount : it.ask)}</b></div></div>`
@@ -569,11 +568,12 @@ function renderPromo() {
   el.innerHTML = `<div class="lv-promo">${lv.at && dday(lv.at) ? `<span class="lv-dday">${dday(lv.at)}</span>` : ""}<span class="lv-k"><i></i>라이브 경매 예고</span>
     <h3>아래 품목들은 라이브로 만나요!</h3><div class="lv-when">${esc(liveWhen(lv.at))} · 사내 방송</div>
     <div class="lv-cd" id="lvCd"><div><b data-k="d">0</b><span>일</span></div><div><b data-k="h">00</b><span>시간</span></div><div><b data-k="m">00</b><span>분</span></div><div><b data-k="s">00</b><span>초</span></div></div>
-    <button class="lv-prev" id="lvPrev">${lv.queue.slice(0, 5).map((q) => thumbTag(q)).join("")}<span class="more">${S.promoOpen ? "접기 ▴" : `${n}개 보기 ▾`}</span></button>
-    ${S.promoOpen ? `<div class="lv-list">${lv.queue.map((q) => `<button class="lv-row" data-id="${esc(q.id)}">${thumbTag(q)}<div class="n">${esc(q.name)}${q.state === "sold" ? `<small>낙찰 ${won(q.final)}</small>` : q.state === "pass" ? "<small>유찰</small>" : ""}</div><div class="sp">시작가<b>${won(Math.max(q.start, q.step))}</b></div></button>`).join("")}
-      <div class="lv-note">품목을 누르면 사진과 설명을 볼 수 있어요.<br>입찰은 방송 중에만 할 수 있어요.</div></div>` : ""}</div>`;
-  $("#lvPrev").onclick = () => { S.promoOpen = !S.promoOpen; renderPromo(); };
-  $$(".lv-row", el).forEach((b) => (b.onclick = () => (location.hash = "item-" + b.dataset.id)));
+    <div class="lv-cards">${(S.promoOpen ? lv.queue : lv.queue.slice(0, 3)).map((q) => `<button class="lv-card" data-id="${esc(q.id)}">
+      <div class="ph">${thumbTag(q, "ci")}${q.state === "sold" ? `<span class="tag">낙찰</span>` : q.state === "pass" ? `<span class="tag gray">유찰</span>` : ""}</div>
+      <div class="nm">${esc(q.name)}</div><div class="pr"><small>${q.state === "sold" ? "낙찰가" : "시작가"}</small><b>${won(q.state === "sold" ? q.final : Math.max(q.start, q.step))}</b></div></button>`).join("")}</div>
+    <div class="lv-foot"><span>품목을 누르면 사진과 설명을 볼 수 있어요.<br>입찰은 방송 중에만 할 수 있어요.</span>${n > 3 ? `<button class="lv-more" id="lvMore">${S.promoOpen ? "접기 ▴" : `${n - 3}개 더 보기 ▾`}</button>` : ""}</div></div>`;
+  if ($("#lvMore")) $("#lvMore").onclick = () => { S.promoOpen = !S.promoOpen; renderPromo(); };
+  $$(".lv-card", el).forEach((b) => (b.onclick = () => (location.hash = "item-" + b.dataset.id)));
   tickLive();
 }
 function tickLive() {
@@ -595,16 +595,20 @@ function renderLive(app) {
     app.dataset.view = "live";
     app.innerHTML = `<div class="lvp"><div class="lvp-stage">
       <div class="lvp-left">
-        <div class="lvp-vid"><div id="lvFrame"></div><div class="lvp-badges" id="lvBadges"></div><div class="lvp-floats" id="lvFloats"></div></div>
-        <div class="lvp-cur" id="lvCur"></div>
+        <div class="lvp-vid"><div id="lvFrame"></div><div class="lvp-badges" id="lvBadges"></div><div class="lvp-cdbig hidden" id="lvCdBig"></div></div>
+        <div class="lvp-cur" id="lvCur" role="button" tabindex="0"></div>
+        <div class="lvp-pc">
+          <div class="lvp-sec"><h4>경매 순서</h4><div class="lvp-order" id="lvOrderPc"></div></div>
+          <div class="lvp-sec" id="lvInfoPcBox"><h4>지금 물품 상세</h4><div id="lvInfoPc"></div></div>
+        </div>
       </div>
-      <div class="lvp-chat"><h4>실시간 채팅 <span>매니저 안내는 초록색으로 보여요</span></h4>
+      <div class="lvp-chat"><h4>실시간 채팅 <span>매니저 안내는 왼쪽에 색 줄이 있어요</span></h4>
         <div class="lvp-msgs" id="lvMsgs"></div>
+        <div class="lvp-sheet hidden" id="lvSheet"><div class="sh-h"><button data-tab="info">상세 정보</button><button data-tab="order">경매 순서</button><button class="sh-x" id="lvSheetX">채팅 보기 ✕</button></div><div class="sh-b" id="lvSheetBody"></div></div>
         <div class="lvp-dock">
-          <div class="lvp-reacts"><button data-r="heart" aria-label="하트" style="color:#e0435f">♥</button><button data-r="clap" aria-label="박수">👏</button><button data-r="fire" aria-label="불꽃">🔥</button><input id="lvIn" maxlength="50" placeholder="응원 한마디 (50자)" autocomplete="off"><button class="send" id="lvSend">보내기</button></div>
+          <div class="lvp-reacts"><input id="lvIn" maxlength="50" placeholder="실시간 채팅하기" autocomplete="off"><button class="send" id="lvSend">보내기</button></div>
           <button class="lvp-hand" id="lvHand"></button><div class="lvp-msg" id="lvMsg"></div>
         </div></div></div></div>`;
-    $$(".lvp-reacts [data-r]").forEach((b) => (b.onclick = () => api("/api/live/react", { method: "POST", body: JSON.stringify({ r: b.dataset.r }) }).catch(() => {})));
     const send = async () => {
       const inp = $("#lvIn"), text = inp.value.trim(); if (!text) return;
       try { await api("/api/live/chat", { method: "POST", body: JSON.stringify({ text }) }); inp.value = ""; } catch (e) { toast(e.message); }
@@ -612,6 +616,13 @@ function renderLive(app) {
     $("#lvSend").onclick = send;
     $("#lvIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(); } });
     $("#lvHand").onclick = liveBid;
+    const mobile = () => matchMedia("(max-width:860px)").matches;
+    const toggle = () => { if (mobile()) { S.sheet = S.sheet ? null : "info"; renderSheet(); } else $("#lvInfoPcBox").scrollIntoView({ behavior: "smooth", block: "start" }); };
+    $("#lvCur").onclick = toggle;
+    $("#lvCur").onkeydown = (e) => { if (e.key === "Enter") toggle(); };
+    $$("#lvSheet [data-tab]").forEach((b) => (b.onclick = () => { S.sheet = b.dataset.tab; renderSheet(); }));
+    $("#lvSheetX").onclick = () => { S.sheet = null; renderSheet(); };
+    S.sheet = null; S.lvInfo = null;
     loadChat();
   }
   updateLive();
@@ -628,7 +639,14 @@ function updateLive() {
     fr.innerHTML = want ? `<iframe src="${esc(want)}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen title="라이브 방송"></iframe>`
       : `<div class="off"><b>${lv.on ? "방송 화면을 준비하고 있어요" : "라이브 방송 전이에요"}</b><span>${lv.on ? "잠시만 기다려 주세요." : `${esc(liveWhen(lv.at))}에 시작해요.<br>시작하면 이 화면에서 바로 볼 수 있어요.`}</span></div>`;
   }
-  $("#lvBadges").innerHTML = lv.on ? `<span>LIVE</span><em>👀 ${lv.viewers || 0}명 시청 중</em>` : "";
+  $("#lvBadges").innerHTML = lv.on ? `<span>LIVE</span>${S.me?.isAdmin ? `<em>👀 ${lv.viewers || 0}명 시청 중</em>` : ""}` : "";
+  // 마감 카운트다운 5·4·3·2·1 크게
+  const big = $("#lvCdBig"), left = lv.phase === "countdown" ? Math.ceil((lv.cdEnd - t) / 1000) : 0;
+  if (lv.phase === "countdown" && left > 0) {
+    const n = String(Math.min(5, left));
+    if (big.dataset.n !== n) { big.dataset.n = n; big.innerHTML = `<small>마감까지</small><b>${n}</b>`; big.classList.remove("pop"); void big.offsetWidth; big.classList.add("pop"); }
+    big.classList.remove("hidden");
+  } else { big.classList.add("hidden"); big.dataset.n = ""; }
   // 지금 물품
   const mineTop = !!(it && it.top && S.me && it.top.pid === S.me.pid);
   const cur = $("#lvCur");
@@ -638,7 +656,9 @@ function updateLive() {
     cur.innerHTML = it ? `${thumbTag(it)}<div class="nm"><small>${esc(phaseText(lv, t))} · ${it.index}/${it.total}번째</small><b>${esc(it.name)}</b></div>
       <div class="pr"><small>${it.top ? `${lv.phase === "closed" ? "낙찰가" : "현재 최고가"} · ${mineTop ? "나" : esc(it.top.emp)}` : "시작가"}</small><b>${won(it.top ? it.top.amount : it.ask)}</b></div><span class="lvp-state ${esc(lv.phase)}">${esc(phaseText(lv, t))}</span>`
       : `<div class="nm"><small>${lv.on ? "잠시만요" : "방송 전"}</small><b>${lv.on ? "다음 물품을 준비하고 있어요" : "방송이 시작되면 물품을 하나씩 소개해요"}</b></div>`;
+    cur.insertAdjacentHTML("beforeend", `<span class="lvp-more">${S.sheet ? "접기 ▴" : "상세 ▾"}</span>`);
   }
+  renderLiveInfo(lv);
   // 손들기 버튼
   const h = $("#lvHand");
   let label, sub, ok = false, mine = false;
@@ -654,6 +674,51 @@ function updateLive() {
   h.classList.toggle("lv-mine", mine);
   h.dataset.amt = it ? it.ask : "";
   h.dataset.id = it ? it.id : "";
+}
+// 지금 물품 상세 (설명·상세 사진) + 경매 순서
+function orderHtml(lv, vertical) {
+  const L = { sold: "낙찰", pass: "유찰", later: "대기", wait: "대기" };
+  return (lv.queue || []).map((q, i) => {
+    const now = lv.item && lv.item.id === q.id && q.state !== "sold" && q.state !== "pass";
+    const st = now ? "진행 중" : L[q.state] || "대기";
+    return `<div class="lvo ${now ? "now" : ""} ${q.state === "sold" || q.state === "pass" ? "done" : ""}">${thumbTag(q)}<div class="t"><small>${i + 1}번째 · ${st}</small><b>${esc(q.name)}</b>
+      <span>${q.state === "sold" ? `낙찰 ${won(q.final)}` : q.state === "pass" ? "유찰" : `시작가 ${won(Math.max(q.start, q.step))}`}</span></div></div>`;
+  }).join("") || `<div class="lvo empty">라이브 품목이 없어요.</div>`;
+}
+function infoHtml() {
+  const d = S.lvInfo;
+  if (!d) return `<div class="center" style="padding:20px 0">불러오는 중…</div>`;
+  const desc = d.item.description ? `<div class="ddesc">${esc(d.item.description)}</div>` : "";
+  const ph = d.photos.length ? `<div class="dphotos">${d.photos.map((p) => `<img alt="상세 사진" loading="lazy" src="/api/photo/${p}">`).join("")}</div>` : "";
+  return `<div class="lvi"><b class="lvi-n">${esc(d.item.name)}</b>${d.item.donor ? `<small>기부: ${esc(d.item.donor)}</small>` : ""}${desc}${ph}${!desc && !ph ? `<div class="center" style="padding:20px 0">등록된 상세 설명이 없어요.</div>` : ""}</div>`;
+}
+let infoSeq = 0;
+function renderLiveInfo(lv) {
+  const it = lv.item;
+  const key = it ? `${it.id}:${(S.items.find((x) => x.id === it.id) || {}).photoVer || 0}` : "";
+  if (S.lvInfoKey !== key) {
+    S.lvInfoKey = key; S.lvInfo = null;
+    if (it) { const seq = ++infoSeq; api("/api/items/" + encodeURIComponent(it.id)).then((d) => { if (seq === infoSeq) { S.lvInfo = d; paintInfo(); } }).catch(() => {}); }
+    paintInfo();
+  }
+  const osig = JSON.stringify([lv.queue, it && it.id]);
+  if (S.lvOrderSig !== osig) { S.lvOrderSig = osig; $("#lvOrderPc").innerHTML = orderHtml(lv); if (S.sheet === "order") renderSheet(); }
+}
+function paintInfo() {
+  const lv = S.live || {};
+  $("#lvInfoPc").innerHTML = lv.item ? infoHtml() : `<div class="center" style="padding:20px 0">물품이 소개되면 여기에 상세 설명과 사진이 보여요.</div>`;
+  if (S.sheet === "info") renderSheet();
+}
+function renderSheet() {
+  const sh = $("#lvSheet"); if (!sh) return;
+  const open = !!S.sheet;
+  sh.classList.toggle("hidden", !open); $("#lvMsgs").classList.toggle("hidden", open);
+  const more = $("#lvCur .lvp-more"); if (more) more.textContent = open ? "접기 ▴" : "상세 ▾";
+  if (!open) { const box = $("#lvMsgs"); box.scrollTop = box.scrollHeight; return; }
+  $$("#lvSheet [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.sheet));
+  const lv = S.live || {};
+  $("#lvSheetBody").innerHTML = S.sheet === "order" ? `<div class="lvp-order v">${orderHtml(lv)}</div>`
+    : lv.item ? infoHtml() : `<div class="center" style="padding:20px 0">물품이 소개되면 여기에 상세 설명과 사진이 보여요.</div>`;
 }
 async function liveBid() {
   const h = $("#lvHand"), amount = Number(h.dataset.amt), itemId = h.dataset.id;

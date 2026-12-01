@@ -109,6 +109,7 @@ export class Auction extends DurableObject {
     this.addColumn("items", "live_state", "TEXT"); // wait | later | sold | pass
     this.run(`CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, emp TEXT, pid TEXT, kind TEXT, text TEXT, item_id TEXT, amount INTEGER, del INTEGER DEFAULT 0)`);
     this.run(`CREATE TABLE IF NOT EXISTS chat_mute(emp TEXT PRIMARY KEY, until INTEGER)`);
+    this.addColumn("chat", "tone", "TEXT"); // 매니저 안내 색: intro(물품 소개) | start | cd(카운트다운)
     if (this.getSetting("live_at") === null) this.setSetting("live_at", LIVE_DEFAULT_AT);
   }
   addColumn(table, col, type) {
@@ -531,15 +532,15 @@ export class Auction extends DurableObject {
   // 채팅
   chatOut(r, admin) {
     const who = r.kind === "ann" ? "매니저" : r.kind === "sys" ? "" : admin ? r.emp : maskEmp(r.emp);
-    return { id: r.id, at: r.at, kind: r.kind, text: r.text, who, amount: r.amount, mine: r.pid || null, ...(admin ? { emp: r.emp } : {}) };
+    return { id: r.id, at: r.at, kind: r.kind, tone: r.tone || null, text: r.text, who, amount: r.amount, mine: r.pid || null, ...(admin ? { emp: r.emp } : {}) };
   }
   chatRecent(admin) {
     return this.all(`SELECT * FROM chat WHERE del=0 ORDER BY id DESC LIMIT 80`).reverse().map((r) => this.chatOut(r, admin));
   }
-  chatPost(kind, text, { emp = "", pid = "", itemId = null, amount = null } = {}) {
+  chatPost(kind, text, { emp = "", pid = "", itemId = null, amount = null, tone = null } = {}) {
     const at = Date.now();
-    this.run(`INSERT INTO chat(at,emp,pid,kind,text,item_id,amount) VALUES(?,?,?,?,?,?,?)`, at, emp, pid, kind, String(text).slice(0, 300), itemId, amount);
-    const r = { id: this.first(`SELECT last_insert_rowid() AS id`).id, at, emp, pid, kind, text: String(text).slice(0, 300), item_id: itemId, amount };
+    this.run(`INSERT INTO chat(at,emp,pid,kind,text,item_id,amount,tone) VALUES(?,?,?,?,?,?,?,?)`, at, emp, pid, kind, String(text).slice(0, 300), itemId, amount, tone);
+    const r = { id: this.first(`SELECT last_insert_rowid() AS id`).id, at, emp, pid, kind, text: String(text).slice(0, 300), item_id: itemId, amount, tone };
     this.sendSplit(JSON.stringify({ type: "chat", msg: this.chatOut(r, false) }), JSON.stringify({ type: "chat", msg: this.chatOut(r, true) }));
     // 오래된 채팅은 정리 (최근 2000개만)
     if (r.id % 200 === 0) this.run(`DELETE FROM chat WHERE id < ?`, r.id - 2000);
@@ -600,7 +601,7 @@ export class Auction extends DurableObject {
     let restarted = false;
     if (rt.phase === "countdown") { this.saveRt({ ...rt, cdEnd: now + LIVE_COUNTDOWN_MS }); restarted = true; }
     this.chatPost("bid", "", { emp: s.emp, pid: s.pid, itemId: it.id, amount });
-    if (restarted) { this.chatPost("sys", "⏰ 새 손들기! 다시 5초 셀게요"); await this.armCountdown(this.liveRt()); }
+    if (restarted) { this.chatPost("sys", "새 손들기! 다시 5초 셀게요", { tone: "cd" }); await this.armCountdown(this.liveRt()); }
     this.sendLive();
     this.sendAll(JSON.stringify({ type: "item", now, item: this.summary(it) }));
     return json({ ok: true, amount, ask: amount + it.step });
@@ -640,7 +641,7 @@ export class Auction extends DurableObject {
     const cur = rt.itemId ? this.first(`SELECT * FROM items WHERE id=?`, rt.itemId) : null;
     const busy = cur && !cur.settled_at && ["open", "countdown", "paused"].includes(rt.phase);
     const won = (n) => Number(n).toLocaleString("ko-KR") + "원";
-    const intro = (it) => this.chatPost("ann", `다음 물품은 ‘${it.name}’예요! 시작가 ${won(Math.max(it.start_price, it.step))} · 호가 ${won(it.step)}`, { itemId: it.id });
+    const intro = (it) => this.chatPost("ann", `다음 물품은 ‘${it.name}’예요! 시작가 ${won(Math.max(it.start_price, it.step))} · 호가 ${won(it.step)}`, { itemId: it.id, tone: "intro" });
     const done = async () => { this.sendLive(); return json({ ok: true, live: this.liveState(true) }); };
     if (a === "settings") {
       if ("at" in b) { const t = int(b.at); t > 0 ? this.setSetting("live_at", t) : this.run(`DELETE FROM settings WHERE key='live_at'`); }
@@ -682,7 +683,7 @@ export class Auction extends DurableObject {
       if (rt.phase === "open" || rt.phase === "countdown") return err(409, "이미 입찰 중이에요.");
       const resume = rt.phase === "paused";
       this.saveRt({ ...rt, phase: "open", cdEnd: null });
-      this.chatPost("ann", resume ? "입찰을 다시 시작합니다!" : `입찰 시작합니다! ${won(this.liveAsk(cur, this.topBid(cur.id, LIVE_FAR)))}부터 손들어 주세요 ✋`, { itemId: cur.id });
+      this.chatPost("ann", resume ? "입찰을 다시 시작합니다!" : `입찰 시작합니다! ${won(this.liveAsk(cur, this.topBid(cur.id, LIVE_FAR)))}부터 손들어 주세요`, { itemId: cur.id, tone: "start" });
       if (!resume) this.audit(sess, "라이브 입찰 시작", cur);
       await this.scheduleAlarm(); return done();
     }
@@ -690,7 +691,7 @@ export class Auction extends DurableObject {
       if (rt.phase !== "open" && rt.phase !== "countdown") return err(409, "입찰 중일 때만 마감할 수 있어요.");
       const nrt = { ...rt, phase: "countdown", cdEnd: Date.now() + LIVE_COUNTDOWN_MS };
       this.saveRt(nrt);
-      this.chatPost("ann", "5초 후 입찰을 마감합니다!", { itemId: cur.id });
+      this.chatPost("ann", "5초 후 입찰을 마감합니다!", { itemId: cur.id, tone: "cd" });
       await this.armCountdown(nrt); return done();
     }
     if (a === "pause") {
