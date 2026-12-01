@@ -55,7 +55,7 @@ function start() {
 async function load() { A.ov = await api("/api/admin/overview"); document.title = `${A.ov.eventName} · 관리자`; applyFavicon(A.ov.faviconVer && A.ov.hasFavicon ? A.ov.faviconVer : 0); }
 
 /* ---------------- shell ---------------- */
-const TABS = [["items", "물품 관리"], ["data", "데이터 관리"], ["sms", "문자 발송"], ["log", "작업 기록"], ["etc", "기타"]];
+const TABS = [["items", "물품 관리"], ["live", "라이브 방송"], ["data", "데이터 관리"], ["sms", "문자 발송"], ["log", "작업 기록"], ["etc", "기타"]];
 function renderShell() {
   const ov = A.ov;
   $("#app").innerHTML = `<div class="wrap" style="padding-bottom:60px">
@@ -69,6 +69,7 @@ function renderShell() {
   if (A.tab === "etc") buildEtc();
   if (A.tab === "data") buildRoster();
   if (A.tab === "log") buildLog();
+  if (A.tab === "live") buildLiveTab();
   refresh();
 }
 function refresh() {
@@ -80,6 +81,7 @@ function refresh() {
   if (A.tab === "data") loadRoster();
   if (A.tab === "sms") refreshSmsLog();
   if (A.tab === "log") buildLog();
+  if (A.tab === "live") loadLiveTab();
 }
 const statusText = (i) => (i.status === "sold" ? "낙찰완료" : i.status === "unsold" ? "유찰" : "진행중");
 
@@ -110,13 +112,16 @@ function buildItems() {
   <div class="panel" id="formPanel"><h3 style="margin:0 0 6px" id="ftitle">물품 등록</h3>
     <form id="ifm" class="formgrid" novalidate>
       <input type="hidden" id="f_no">
-      <div class="full"><label class="f" for="f_name">물품명</label><input class="t" id="f_name" maxlength="100"></div>
+      <div class="full"><label class="f" for="f_name">물품명</label><input class="t" id="f_name" maxlength="100">
+        <label class="livechk"><input type="checkbox" id="f_live"><div><b>라이브 방송 경매 품목</b><span>체크하면 웹 목록에 나오지 않고, 방송에서 매니저가 진행해요.<br>종료 시각 대신 호가 단위만 정하면 돼요.</span></div></label></div>
       <div><label class="f" for="f_start">시작가 (원) <span style="font-weight:400;color:var(--muted)">0 = 추후 공개</span></label><input class="t" id="f_start" inputmode="numeric"></div>
-      <div><label class="f" for="f_r0">입찰 버튼 금액 4개 (원) <span style="font-weight:400;color:var(--muted)">누르면 현재가에 이만큼 더해서 바로 입찰</span></label>
+      <div id="f_stepbox" class="hidden"><label class="f" for="f_step">호가 단위 (원) <span style="font-weight:400;color:var(--muted)">한 번 손들 때 오르는 금액 · 방송 중에도 바꿀 수 있어요</span></label><input class="t" id="f_step" inputmode="numeric">
+        <div class="row" style="margin-top:6px">${[1000, 5000, 10000, 20000, 50000].map((v) => `<button type="button" class="chip" data-step="${v}">${raiseLabel(v).replace("+", "")}</button>`).join("")}</div></div>
+      <div id="f_rbox"><label class="f" for="f_r0">입찰 버튼 금액 4개 (원) <span style="font-weight:400;color:var(--muted)">누르면 현재가에 이만큼 더해서 바로 입찰</span></label>
         <div class="raisegrid">${[0, 1, 2, 3].map((i) => `<div><input class="t" id="f_r${i}" inputmode="numeric" aria-label="버튼 ${i + 1}"><span class="rprev" id="f_rp${i}"></span></div>`).join("")}</div>
         <div class="row" style="margin-top:6px">${[[1000, 3000, 5000, 10000], [5000, 10000, 30000, 50000], [10000, 30000, 50000, 100000]].map((p) => `<button type="button" class="chip" data-preset="${p.join(",")}">${p.map(raiseLabel).join(" · ")}</button>`).join("")}</div>
         <div class="rwarn hidden" id="f_rwarn"><span></span><button type="button" class="btn sm" id="f_rrec">추천 금액 넣기</button></div></div>
-      <div><label class="f" for="f_end">경매 종료 시각</label><input class="t" type="datetime-local" id="f_end"></div>
+      <div id="f_endbox"><label class="f" for="f_end">경매 종료 시각</label><input class="t" type="datetime-local" id="f_end"></div>
       <div><label class="f" for="f_donor">기부자 (선택)</label><input class="t" id="f_donor" maxlength="60" placeholder="예) 경영지원팀 홍길동"></div>
       <div class="full"><label class="f" for="f_desc">상세 설명</label><textarea class="t" id="f_desc" rows="4" maxlength="3000" placeholder="상태, 구성품, 사이즈 등"></textarea></div>
       <div class="full"><label class="f" for="f_img">대표 사진 (썸네일 1장)</label><input type="file" id="f_img" accept="image/*"><img id="f_prev" class="imgprev hidden" alt=""><button type="button" class="btn ghost sm hidden" id="f_rmimg" style="margin-top:6px">사진 삭제</button></div>
@@ -150,7 +155,9 @@ function buildItems() {
     if (early.length && !(await modal({ title: "확인해 주세요", body: `종료 시각이 경매 시작보다 빠른 물품이 ${early.length}개 있어요.\n(예: No.${early[0].no} ${early[0].name})\n물품별 종료 시각도 확인해 주세요.`, ok: "그래도 저장" }))) return;
     try { await api("/api/admin/schedule", { method: "PUT", body: JSON.stringify({ startAt, wishEndAt, extendSeconds: Number(digits(ext.value)) || 0, eventName: $("#s_name").value, notice: $("#s_notice").value }) }); m.className = "msg ok"; m.textContent = "저장되었습니다"; await load(); refresh(); } catch (e) { m.className = "msg err"; m.textContent = e.message; }
   };
-  ["f_start", "f_r0", "f_r1", "f_r2", "f_r3"].forEach((i) => moneyInput($("#" + i)));
+  ["f_start", "f_r0", "f_r1", "f_r2", "f_r3", "f_step"].forEach((i) => moneyInput($("#" + i)));
+  $("#f_live").addEventListener("change", toggleLiveForm);
+  $$("[data-step]").forEach((b) => (b.onclick = () => ($("#f_step").value = Number(b.dataset.step).toLocaleString("ko-KR"))));
   [0, 1, 2, 3].forEach((i) => $("#f_r" + i).addEventListener("input", previewRaises));
   $("#f_start").addEventListener("input", previewRaises);
   $$("[data-preset]").forEach((b) => (b.onclick = () => setRaises(b.dataset.preset.split(",").map(Number))));
@@ -215,11 +222,16 @@ function previewRaises() {
     $("#f_rrec").onclick = () => setRaises(rec);
   }
 }
+function toggleLiveForm() {
+  const on = $("#f_live").checked;
+  $("#f_stepbox").classList.toggle("hidden", !on); $("#f_rbox").classList.toggle("hidden", on); $("#f_endbox").classList.toggle("hidden", on);
+}
 function resetForm() {
   A.form = { id: null, img: null, imgChanged: false, photos: [], removed: [], photosChanged: false };
   renderPlist();
   $("#ifm").reset(); $("#ftitle").textContent = "물품 등록"; $("#f_save").textContent = "등록하기"; $("#f_cancel").classList.add("hidden"); showPrev(null);
   $("#f_no").value = nextNo(); $("#f_start").value = "10,000"; setRaises([1000, 3000, 5000, 10000]); $("#f_end").value = toLocalInput(defaultEnd()); setMsg("");
+  $("#f_live").checked = false; $("#f_step").value = "5,000"; toggleLiveForm();
 }
 async function editItem(id) {
   const it = A.ov.items.find((x) => x.id === id); if (!it) return;
@@ -230,7 +242,8 @@ async function editItem(id) {
     A.form.photos = (d.photos || []).map((pid) => ({ id: pid, src: "/api/photo/" + pid })); renderPlist();
   }).catch(() => {});
   $("#f_no").value = it.no; $("#f_name").value = it.name; $("#f_start").value = Number(it.start).toLocaleString("ko-KR"); setRaises(it.raises);
-  $("#f_end").value = toLocalInput(it.endAt); $("#f_donor").value = it.donor || ""; $("#f_desc").value = it.description || ""; showPrev(A.form.img);
+  $("#f_live").checked = !!it.live; $("#f_step").value = Number(it.step).toLocaleString("ko-KR"); toggleLiveForm();
+  $("#f_end").value = toLocalInput(it.live ? defaultEnd() : it.endAt); $("#f_donor").value = it.donor || ""; $("#f_desc").value = it.description || ""; showPrev(A.form.img);
   $("#ftitle").textContent = "물품 수정"; $("#f_save").textContent = "저장하기"; $("#f_cancel").classList.remove("hidden"); setMsg("");
   $("#formPanel").scrollIntoView({ behavior: "smooth" });
 }
@@ -240,12 +253,18 @@ async function saveItem(e) {
   const data = { no: n("f_no"), name: $("#f_name").value.trim(), start: n("f_start"), raises: [0, 1, 2, 3].map((i) => n("f_r" + i)), endAt: new Date($("#f_end").value).getTime(), donor: $("#f_donor").value.trim(), description: $("#f_desc").value.trim() };
   if (!data.no) data.no = nextNo(); // 번호는 화면에 보이지 않고 등록 순서대로 자동으로 붙음
   if (!data.name) return setMsg("물품명을 입력해 주세요.", true);
-  if (data.raises.some((x) => !x)) return setMsg("입찰 버튼 금액 4개를 모두 입력해 주세요.", true);
-  if (!data.endAt) return setMsg("종료 시각을 입력해 주세요.", true);
+  data.live = $("#f_live").checked;
+  if (data.live) {
+    data.step = n("f_step"); delete data.raises; delete data.endAt;
+    if (!data.step) return setMsg("호가 단위를 입력해 주세요.", true);
+  } else {
+    if (data.raises.some((x) => !x)) return setMsg("입찰 버튼 금액 4개를 모두 입력해 주세요.", true);
+    if (!data.endAt) return setMsg("종료 시각을 입력해 주세요.", true);
+  }
   const editing = A.form.id;
   if (editing) {
     const old = A.ov.items.find((x) => x.id === editing);
-    if (old && old.bidCount && (data.start !== old.start || data.raises.join() !== (old.raises || []).join()) &&
+    if (old && old.bidCount && !data.live && (data.start !== old.start || data.raises.join() !== (old.raises || []).join()) &&
       !(await modal({ title: "입찰이 있는 물품입니다", body: `이미 입찰 ${old.bidCount}건이 있습니다.\n시작가·버튼 금액을 바꾸면 다음 입찰 금액이 달라집니다.`, ok: "그래도 저장" }))) return;
   }
   $("#f_save").disabled = true;
@@ -286,7 +305,7 @@ function refreshItems() {
     <td>${esc(it.name)}</td>
     <td class="num">${it.wish.count ? `<button class="btn ghost sm" data-w="${esc(it.id)}" title="중앙값 ${won(it.wish.median)} · 최저 ${won(it.wish.min)} · 최고 ${won(it.wish.max)}">${it.wish.count}명 · 평균 ${won(it.wish.avg)}</button>` : `<span style="color:var(--muted)">-</span>`}</td>
     <td class="num">${it.start ? won(it.start) : `<span style="color:var(--red)">미정</span>`}</td><td class="num">${it.top ? won(it.top.amount) : "-"}</td>
-    <td class="num">${it.bidCount}</td><td class="num">${fmtDT(it.endAt)}</td><td>${statusText(it)}</td>
+    <td class="num">${it.bidCount}</td><td class="num">${it.live ? `<span class="st st-won">라이브</span>` : fmtDT(it.endAt)}</td><td>${statusText(it)}</td>
     <td style="white-space:nowrap"><button class="btn ghost sm" data-b="${esc(it.id)}">입찰내역</button> <button class="btn ghost sm" data-e="${esc(it.id)}">수정</button> <button class="btn ghost sm" data-d="${esc(it.id)}" style="color:var(--red)">삭제</button></td></tr>`).join("");
   $$("[data-e]", tb).forEach((b) => (b.onclick = () => editItem(b.dataset.e)));
   $$("[data-b]", tb).forEach((b) => (b.onclick = () => showBids(b.dataset.b)));
@@ -578,3 +597,51 @@ function compress(file, tall = false) {
   if (!A.me) return renderLogin();
   try { await load(); start(); } catch (e) { /* renderLogin 이미 표시 */ }
 })();
+
+/* ---------------- 라이브 방송 설정 ---------------- */
+function buildLiveTab() {
+  $("#abody").innerHTML = `
+  <div class="panel" style="margin-bottom:16px"><h3 style="margin:0 0 4px">라이브 방송 설정</h3>
+    <p style="font-size:13px;color:var(--muted);margin:0 0 6px;line-height:1.7">방송 시각은 참여자 목록 맨 위 <b>예고 카드</b>의 카운트다운에 쓰여요.<br>영상 주소는 유튜브(일부 공개 추천)나 비메오 주소를 그대로 붙여 넣으면 돼요.</p>
+    <div class="formgrid">
+      <div><label class="f" for="lv_at">방송 시작 시각</label><input class="t" type="datetime-local" id="lv_at"></div>
+      <div><label class="f" for="lv_url">영상 주소</label><input class="t" id="lv_url" placeholder="예) https://youtube.com/live/… 또는 https://vimeo.com/event/…"></div>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="btn sm" id="lv_save">저장</button><span class="msg" id="lv_msg"></span></div>
+  </div>
+  <div class="panel">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 style="margin:0">라이브 품목 순서</h3>
+      <div class="row"><a class="btn ghost sm" href="/#live" target="_blank" rel="noopener">참여자 화면 미리보기</a><a class="btn sm" href="/manager.html" target="_blank" rel="noopener" style="background:var(--red)">▶ 매니저 화면 열기</a></div></div>
+    <p style="font-size:13px;color:var(--muted);margin:0 0 10px;line-height:1.7">라이브 품목은 ‘물품 관리’에서 <b>라이브 방송 경매 품목</b>을 체크해서 등록해요.<br>방송 당일에는 매니저 화면에서 진행해요.</p>
+    <div id="lv_list"></div>
+  </div>`;
+  $("#lv_save").onclick = async () => {
+    const m = $("#lv_msg");
+    try {
+      const at = $("#lv_at").value ? new Date($("#lv_at").value).getTime() : 0;
+      await api("/api/admin/live", { method: "POST", body: JSON.stringify({ a: "settings", at, url: $("#lv_url").value.trim() }) });
+      m.className = "msg ok"; m.textContent = "저장했어요."; loadLiveTab(true);
+    } catch (e) { m.className = "msg err"; m.textContent = e.message; }
+  };
+  loadLiveTab(true);
+}
+async function loadLiveTab(fill) {
+  if (!$("#lv_list")) return;
+  let lv;
+  try { lv = (await api("/api/admin/live")).live; } catch (e) { return; }
+  if (fill) { $("#lv_at").value = lv.at ? toLocalInput(lv.at) : ""; $("#lv_url").value = lv.url || ""; }
+  const L = { wait: "대기", later: "나중에", sold: "낙찰", pass: "유찰" };
+  const box = $("#lv_list");
+  if (!lv.queue.length) { box.innerHTML = `<div class="center" style="padding:20px 0">아직 라이브 품목이 없어요.</div>`; return; }
+  box.innerHTML = `<div class="tscroll"><table class="t"><thead><tr><th>순서</th><th>사진</th><th>물품명</th><th>시작가</th><th>호가</th><th>상태</th><th></th></tr></thead><tbody>${lv.queue.map((q, i) => `<tr>
+    <td class="num"><b>${i + 1}</b></td><td>${q.imgVer ? `<img src="/api/img/${encodeURIComponent(q.id)}?v=${q.imgVer}" alt="" style="width:48px;height:36px;object-fit:cover;border-radius:5px;display:block">` : "-"}</td>
+    <td>${esc(q.name)}</td><td class="num">${won(Math.max(q.start, q.step))}</td><td class="num">${won(q.step)}</td>
+    <td>${q.state === "sold" ? `낙찰 ${won(q.final)}` : L[q.state] || "대기"}</td>
+    <td style="white-space:nowrap"><button class="btn ghost sm" data-up="${i}" ${i ? "" : "disabled"}>▲</button> <button class="btn ghost sm" data-dn="${i}" ${i < lv.queue.length - 1 ? "" : "disabled"}>▼</button></td></tr>`).join("")}</tbody></table></div>`;
+  const move = async (i, d) => {
+    const ids = lv.queue.map((q) => q.id); [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
+    try { await api("/api/admin/live", { method: "POST", body: JSON.stringify({ a: "order", ids }) }); loadLiveTab(); } catch (e) { toast(e.message); }
+  };
+  $$("[data-up]", box).forEach((b) => (b.onclick = () => move(Number(b.dataset.up), -1)));
+  $$("[data-dn]", box).forEach((b) => (b.onclick = () => move(Number(b.dataset.dn), 1)));
+}

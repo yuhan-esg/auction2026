@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>라이브 매니저</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Noto+Serif+KR:wght@700;900&display=swap" rel="stylesheet">
+<link rel="icon" id="favicon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap" style="max-width:1440px">
+    <a class="brand" href="/admin.html"><img class="logo" src="/logo.svg" alt="유한 연말 경매" width="166" height="58"><span class="admin-tag">관리자</span></a>
+    <span class="onair-tag off" id="air">방송 전</span>
+    <span class="live off" id="live"><i></i><span>연결 중</span></span>
+    <div class="spacer"></div>
+    <div class="who"><span id="hstat"></span><button class="hbtn" id="airBtn">방송 시작</button></div>
+  </div>
+</header>
+<main id="app"><div class="center">불러오는 중…</div></main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="/manager.js"></script>
+</body>
+</html>

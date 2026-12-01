@@ -41,6 +41,23 @@ function itemRaises(it) {
   return DEFAULT_RAISES;
 }
 const int = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : NaN);
+// 라이브 품목은 방송에서 매니저가 마감할 때까지 끝나지 않도록 종료 시각을 아주 먼 미래로 둠
+const LIVE_FAR = 4102444800000; // 2100-01-01
+const LIVE_DEFAULT_AT = Date.UTC(2026, 11, 31, 3, 30); // 2026-12-31 12:30 (한국 시간)
+const LIVE_COUNTDOWN_MS = 5000;
+const CHAT_MAX = 50;
+const REACTS = { heart: "♥", clap: "👏", fire: "🔥" };
+// 유튜브·비메오 주소 → 우리 화면에 넣을 수 있는 재생기 주소
+export function liveEmbed(url) {
+  const u = String(url || "").trim();
+  let m;
+  if ((m = u.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|live\/|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,20})/)))
+    return `https://www.youtube-nocookie.com/embed/${m[1]}?autoplay=1&mute=1&playsinline=1&rel=0&modestbranding=1`;
+  if ((m = u.match(/vimeo\.com\/event\/(\d+)/))) return `https://vimeo.com/event/${m[1]}/embed`;
+  if ((m = u.match(/player\.vimeo\.com\/video\/(\d+)/)) || (m = u.match(/vimeo\.com\/(\d+)/)))
+    return `https://player.vimeo.com/video/${m[1]}?autoplay=1&muted=1&playsinline=1`;
+  return null;
+}
 
 export class Auction extends DurableObject {
   constructor(ctx, env) {
@@ -86,6 +103,13 @@ export class Auction extends DurableObject {
     this.run(`UPDATE items SET base_end_at=end_at WHERE base_end_at IS NULL`);
     this.run(`CREATE TABLE IF NOT EXISTS wishes(item_id TEXT NOT NULL, pid TEXT NOT NULL, emp TEXT NOT NULL, amount INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(item_id, pid))`);
     if (!this.getSetting("pid_salt")) this.setSetting("pid_salt", randHex(16));
+    // 라이브 경매
+    this.addColumn("items", "is_live", "INTEGER DEFAULT 0");
+    this.addColumn("items", "live_ord", "INTEGER");
+    this.addColumn("items", "live_state", "TEXT"); // wait | later | sold | pass
+    this.run(`CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, emp TEXT, pid TEXT, kind TEXT, text TEXT, item_id TEXT, amount INTEGER, del INTEGER DEFAULT 0)`);
+    this.run(`CREATE TABLE IF NOT EXISTS chat_mute(emp TEXT PRIMARY KEY, until INTEGER)`);
+    if (this.getSetting("live_at") === null) this.setSetting("live_at", LIVE_DEFAULT_AT);
   }
   addColumn(table, col, type) {
     if (!this.all(`PRAGMA table_info(${table})`).some((c) => c.name === col)) this.run(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
@@ -164,12 +188,13 @@ export class Auction extends DurableObject {
       minNext: top ? top.amount + it.step : Math.max(it.start_price, it.step),
       wishCount: wc, baseEndAt: it.base_end_at || it.end_at, extended: !!(it.base_end_at && it.end_at > it.base_end_at),
       status: closed ? (top ? "sold" : "unsold") : "live",
+      live: !!it.is_live, liveState: it.live_state || null,
     };
   }
   items() { return this.all(`SELECT * FROM items ORDER BY no ASC`); }
   state() {
     const now = Date.now();
-    return { now, eventName: this.eventName(), notice: this.notice(), faviconVer: int(this.getSetting("favicon_ver")) || 0, schedule: this.schedule(now), items: this.items().map((it) => this.summary(it, now)) };
+    return { now, eventName: this.eventName(), notice: this.notice(), faviconVer: int(this.getSetting("favicon_ver")) || 0, schedule: this.schedule(now), items: this.items().map((it) => this.summary(it, now)), live: this.liveState(false) };
   }
 
   /* ---------------- realtime ---------------- */
@@ -185,8 +210,32 @@ export class Auction extends DurableObject {
       try { ws.send(msg); } catch (e) { /* closed */ }
     }
   }
-  webSocketMessage(ws, msg) {
-    if (msg === "ping") ws.send("pong");
+  // 관리자용·참여자용 메시지를 나눠 보냄 (관리자에게만 전체 사번)
+  sendSplit(pub, adm) {
+    for (const ws of this.ctx.getWebSockets()) {
+      try { ws.send(this.att(ws).admin ? adm : pub); } catch (e) {}
+    }
+  }
+  att(ws) {
+    try { const a = ws.deserializeAttachment ? ws.deserializeAttachment() : null; if (a) return a; } catch (e) {}
+    return (this._att && this._att.get(ws)) || {};
+  }
+  setAtt(ws, v) {
+    if (ws.serializeAttachment) { try { ws.serializeAttachment(v); return; } catch (e) {} }
+    (this._att = this._att || new WeakMap()).set(ws, v);
+  }
+  viewers() { return this.ctx.getWebSockets().filter((w) => this.att(w).live).length; }
+  async webSocketMessage(ws, msg) {
+    if (msg === "ping") { ws.send("pong"); return; }
+    let d; try { d = JSON.parse(msg); } catch (e) { return; }
+    if (d.t === "view") { // 라이브 화면을 보고 있는지 (시청자 수)
+      const a = this.att(ws); if (!!a.live === !!d.on) return;
+      this.setAtt(ws, { ...a, live: !!d.on }); this.soonLive();
+    } else if (d.t === "auth" && typeof d.token === "string" && /^[0-9a-f]{48}$/.test(d.token)) { // 매니저 화면: 전체 사번 받기
+      const s = this.first(`SELECT * FROM sessions WHERE token=?`, d.token);
+      this._curPinSig = await this.pinSig();
+      if (s && this.sessionIsAdmin(s)) { this.setAtt(ws, { ...this.att(ws), admin: true }); ws.send(this.liveMsg(true)); }
+    }
   }
   webSocketClose(ws, code) {
     try { ws.close(code, "bye"); } catch (e) {}
@@ -195,17 +244,20 @@ export class Auction extends DurableObject {
 
   /* ---------------- alarms / settlement ---------------- */
   async scheduleAlarm() {
-    const r = this.first(`SELECT MIN(end_at) AS t FROM items WHERE settled_at IS NULL`);
-    if (r && r.t != null) await this.ctx.storage.setAlarm(Math.max(r.t, Date.now() + 50));
+    const r = this.first(`SELECT MIN(end_at) AS t FROM items WHERE settled_at IS NULL AND COALESCE(is_live,0)=0`);
+    const lr = this.liveRt();
+    const ts = [r && r.t, lr.phase === "countdown" ? lr.cdEnd : null].filter((x) => x != null);
+    if (ts.length) await this.ctx.storage.setAlarm(Math.max(Math.min(...ts), Date.now() + 50));
     else await this.ctx.storage.deleteAlarm();
   }
   async alarm() {
+    await this.liveTick();
     await this.settleDue();
     await this.scheduleAlarm();
   }
   async settleDue() {
     const now = Date.now();
-    const due = this.all(`SELECT * FROM items WHERE settled_at IS NULL AND end_at<=?`, now);
+    const due = this.all(`SELECT * FROM items WHERE settled_at IS NULL AND end_at<=? AND COALESCE(is_live,0)=0`, now);
     if (!due.length) return;
     const toNotify = [];
     for (const it of due) {
@@ -258,10 +310,11 @@ export class Auction extends DurableObject {
     const m = request.method;
 
     // lazy settlement in case an alarm is late
-    if (this.first(`SELECT 1 AS x FROM items WHERE settled_at IS NULL AND end_at<=? LIMIT 1`, Date.now())) {
+    if (this.first(`SELECT 1 AS x FROM items WHERE settled_at IS NULL AND end_at<=? AND COALESCE(is_live,0)=0 LIMIT 1`, Date.now())) {
       await this.settleDue();
       await this.scheduleAlarm();
     }
+    await this.liveTick();
 
     if (p === "/api/ws") {
       if (request.headers.get("upgrade") !== "websocket") return err(426, "websocket only");
@@ -278,6 +331,10 @@ export class Auction extends DurableObject {
       return s ? json({ emp: s.emp, phone: maskPhone(s.phone), pid: s.pid, isAdmin: this.sessionIsAdmin(s) }) : err(401, "로그인이 필요합니다.");
     }
     if (p === "/api/bid" && m === "POST") return this.bid(request);
+    if (p === "/api/live/bid" && m === "POST") return this.liveBid(request);
+    if (p === "/api/live/chat" && m === "GET") return json({ msgs: this.chatRecent(false) });
+    if (p === "/api/live/chat" && m === "POST") return this.liveChat(request);
+    if (p === "/api/live/react" && m === "POST") return this.liveReact(request);
     if (p === "/api/wish" && m === "POST") return this.wish(request);
     if (p === "/api/my" && m === "GET") {
       const s = this.session(request);
@@ -355,6 +412,7 @@ export class Auction extends DurableObject {
     const now = Date.now();
     const it = this.first(`SELECT * FROM items WHERE id=?`, String(b.itemId || ""));
     if (!it) return err(404, "물품을 찾을 수 없습니다.");
+    if (it.is_live) return err(409, "이 물품은 라이브 방송에서 입찰할 수 있어요.", { code: "live_only" });
     if (now >= it.end_at) return err(409, "경매가 종료되었습니다.", { code: "closed" });
     if (now - (s.last_bid_at || 0) < BID_COOLDOWN_MS) return err(429, "너무 빨리 누르셨어요. 1초 뒤에 다시 눌러 주세요.");
     const top = this.topBid(it.id, it.end_at);
@@ -425,6 +483,291 @@ export class Auction extends DurableObject {
     return new Response(bin, { headers: { "content-type": r.mime, "cache-control": "public, max-age=31536000, immutable" } });
   }
 
+  /* ---------------- live (방송 경매) ---------------- */
+  // 진행 상태: on(방송 중), itemId(지금 품목), phase: idle | ready(소개 중) | open(입찰 중) | countdown | paused | closed
+  liveRt() {
+    if (!this._rt) { try { this._rt = JSON.parse(this.getSetting("live_rt") || "null"); } catch (e) {} }
+    return this._rt || { on: false, itemId: null, phase: "idle", cdEnd: null };
+  }
+  saveRt(v) { this._rt = v; this.setSetting("live_rt", JSON.stringify(v)); }
+  nextLiveOrd() { return (this.first(`SELECT COALESCE(MAX(live_ord),0) AS o FROM items WHERE is_live=1`).o || 0) + 1; }
+  liveItems() { return this.all(`SELECT * FROM items WHERE is_live=1 ORDER BY live_ord ASC, no ASC`); }
+  liveAsk(it, top) { return top ? top.amount + it.step : Math.max(it.start_price, it.step); }
+  liveState(admin) {
+    const rt = this.liveRt(), now = Date.now();
+    const at = int(this.getSetting("live_at")) || null, url = this.getSetting("live_url") || "";
+    const rows = this.liveItems();
+    const queue = rows.map((it) => {
+      const top = this.topBid(it.id, it.end_at);
+      return { id: it.id, name: it.name, imgVer: it.img_ver || 0, start: it.start_price, step: it.step, state: it.live_state || "wait",
+        final: it.live_state === "sold" && top ? top.amount : null, winner: it.live_state === "sold" && top ? (admin ? top.emp : maskEmp(top.emp)) : null };
+    });
+    let item = null;
+    const cur = rt.itemId ? rows.find((r) => r.id === rt.itemId) : null;
+    if (cur) {
+      const top = this.topBid(cur.id, cur.end_at);
+      const cnt = this.first(`SELECT COUNT(*) AS c FROM bids WHERE item_id=?`, cur.id).c;
+      item = { id: cur.id, name: cur.name, donor: cur.donor, imgVer: cur.img_ver || 0, start: cur.start_price, step: cur.step, ask: this.liveAsk(cur, top), bidCount: cnt,
+        state: cur.live_state || "wait", index: rows.indexOf(cur) + 1, total: rows.length,
+        top: top ? { amount: top.amount, pid: top.pid, emp: admin ? top.emp : maskEmp(top.emp), at: top.at } : null };
+    }
+    const next = this.pickNext(rows, rt.itemId);
+    return { at, url, embed: liveEmbed(url), on: !!rt.on, phase: cur ? rt.phase : "idle", cdEnd: rt.phase === "countdown" ? rt.cdEnd : null, now,
+      item, queue, viewers: this.viewers(), next: next ? { id: next.id, name: next.name } : null };
+  }
+  liveMsg(admin) { return JSON.stringify({ type: "live", now: Date.now(), live: this.liveState(admin) }); }
+  sendLive() { this.sendSplit(this.liveMsg(false), this.liveMsg(true)); }
+  // 시청자 수 같은 잦은 변화는 1.5초에 한 번만 알림
+  soonLive() {
+    if (this._lt) return;
+    this._lt = setTimeout(() => { this._lt = null; this.sendLive(); }, 1500);
+  }
+  pickNext(rows, curId) {
+    const open = rows.filter((r) => (r.live_state === "wait" || r.live_state === "later" || !r.live_state) && r.id !== curId);
+    if (!open.length) return null;
+    const cur = rows.find((r) => r.id === curId);
+    return (cur && open.find((r) => r.live_ord > cur.live_ord)) || open[0];
+  }
+  // 채팅
+  chatOut(r, admin) {
+    const who = r.kind === "ann" ? "매니저" : r.kind === "sys" ? "" : admin ? r.emp : maskEmp(r.emp);
+    return { id: r.id, at: r.at, kind: r.kind, text: r.text, who, amount: r.amount, mine: r.pid || null, ...(admin ? { emp: r.emp } : {}) };
+  }
+  chatRecent(admin) {
+    return this.all(`SELECT * FROM chat WHERE del=0 ORDER BY id DESC LIMIT 80`).reverse().map((r) => this.chatOut(r, admin));
+  }
+  chatPost(kind, text, { emp = "", pid = "", itemId = null, amount = null } = {}) {
+    const at = Date.now();
+    this.run(`INSERT INTO chat(at,emp,pid,kind,text,item_id,amount) VALUES(?,?,?,?,?,?,?)`, at, emp, pid, kind, String(text).slice(0, 300), itemId, amount);
+    const r = { id: this.first(`SELECT last_insert_rowid() AS id`).id, at, emp, pid, kind, text: String(text).slice(0, 300), item_id: itemId, amount };
+    this.sendSplit(JSON.stringify({ type: "chat", msg: this.chatOut(r, false) }), JSON.stringify({ type: "chat", msg: this.chatOut(r, true) }));
+    // 오래된 채팅은 정리 (최근 2000개만)
+    if (r.id % 200 === 0) this.run(`DELETE FROM chat WHERE id < ?`, r.id - 2000);
+    return r;
+  }
+  async liveTick() {
+    const rt = this.liveRt();
+    if (rt.phase === "countdown" && rt.cdEnd && Date.now() >= rt.cdEnd) await this.liveClose();
+  }
+  armCountdown(rt) {
+    clearTimeout(this._cdT);
+    this._cdT = setTimeout(() => { this.liveTick().then(() => this.scheduleAlarm()).catch(() => {}); }, Math.max(0, rt.cdEnd - Date.now()) + 30);
+    return this.scheduleAlarm();
+  }
+  // 지금 품목 마감 (입찰이 있으면 낙찰, 없으면 유찰)
+  async liveClose() {
+    const rt = this.liveRt();
+    const it = rt.itemId ? this.first(`SELECT * FROM items WHERE id=?`, rt.itemId) : null;
+    if (!it || it.settled_at) { this.saveRt({ ...rt, phase: it ? "closed" : "idle", cdEnd: null }); this.sendLive(); return null; }
+    const now = Date.now();
+    const top = this.topBid(it.id, LIVE_FAR);
+    this.run(`UPDATE items SET end_at=?, settled_at=?, winner_bid_id=?, live_state=? WHERE id=?`, now, now, top ? top.id : null, top ? "sold" : "pass", it.id);
+    this.saveRt({ ...rt, phase: "closed", cdEnd: null });
+    this.chatPost("sys", top ? `♥ ‘${it.name}’ ${top.amount.toLocaleString("ko-KR")}원에 낙찰됐어요! ${maskEmp(top.emp)} 님 축하해요` : `‘${it.name}’ 손든 분이 없어서 유찰됐어요`, { itemId: it.id, amount: top ? top.amount : null });
+    this.broadcast(); this.sendLive();
+    await this.scheduleAlarm();
+    if (top) await this.notifyWinner({ ...it, end_at: now }, top, "auto");
+    return top;
+  }
+
+  async liveBid(request) {
+    const s = this.session(request);
+    if (!s) return err(401, "로그인이 필요합니다.");
+    const b = await request.json().catch(() => ({}));
+    const amount = int(b.amount);
+    // ---- 동기 처리: 동시에 누른 손들기도 도착한 순서대로 한 건씩 판정 ----
+    const now = Date.now();
+    const rt = this.liveRt();
+    if (!rt.on) return err(409, "방송이 시작되면 손들 수 있어요.", { code: "off_air" });
+    const it = rt.itemId ? this.first(`SELECT * FROM items WHERE id=?`, rt.itemId) : null;
+    if (!it || it.id !== String(b.itemId || "")) return err(409, "지금 진행 중인 물품이 바뀌었어요.\n화면을 확인해 주세요.", { code: "not_current" });
+    if (rt.phase === "countdown" && now >= rt.cdEnd) { await this.liveClose(); return err(409, "방금 마감됐어요.", { code: "closed" }); }
+    if (rt.phase !== "open" && rt.phase !== "countdown") return err(409, rt.phase === "paused" ? "매니저가 잠시 입찰을 멈췄어요." : rt.phase === "closed" ? "이 물품은 마감됐어요." : "아직 입찰이 시작되지 않았어요.\n매니저 안내를 기다려 주세요.", { code: "not_open" });
+    const top = this.topBid(it.id, LIVE_FAR);
+    const ask = this.liveAsk(it, top);
+    if (top && top.pid === s.pid) return err(409, "지금 회원님이 최고가예요.", { code: "already_top", ask });
+    if (now - (s.last_bid_at || 0) < BID_COOLDOWN_MS) return err(429, "너무 빨리 누르셨어요. 1초 뒤에 다시 눌러 주세요.");
+    if (amount !== ask) {
+      if (top && amount <= top.amount) {
+        const gap = Math.max(1, now - top.at);
+        const when = gap < 100 ? "아주 근소한 차이(0.1초 미만)로" : gap < 1000 ? `${(gap / 1000).toFixed(1)}초 차이로` : `${Math.round(gap / 1000)}초 먼저`;
+        return err(409, `다른 분이 ${when} 먼저 손들었어요.\n지금 금액은 ${ask.toLocaleString("ko-KR")}원이에요.`, { code: "stale", ask, gapMs: gap });
+      }
+      return err(409, `지금 금액은 ${ask.toLocaleString("ko-KR")}원이에요.\n화면을 확인하고 다시 눌러 주세요.`, { code: "stale", ask });
+    }
+    this.run(`INSERT INTO bids(item_id,emp,phone,pid,amount,at) VALUES(?,?,?,?,?,?)`, it.id, s.emp, s.phone, s.pid, amount, now);
+    this.run(`UPDATE sessions SET last_bid_at=? WHERE token=?`, now, s.token);
+    let restarted = false;
+    if (rt.phase === "countdown") { this.saveRt({ ...rt, cdEnd: now + LIVE_COUNTDOWN_MS }); restarted = true; }
+    this.chatPost("bid", "", { emp: s.emp, pid: s.pid, itemId: it.id, amount });
+    if (restarted) { this.chatPost("sys", "⏰ 새 손들기! 다시 5초 셀게요"); await this.armCountdown(this.liveRt()); }
+    this.sendLive();
+    this.sendAll(JSON.stringify({ type: "item", now, item: this.summary(it) }));
+    return json({ ok: true, amount, ask: amount + it.step });
+  }
+
+  async liveChat(request) {
+    const s = this.session(request);
+    if (!s) return err(401, "로그인이 필요합니다.");
+    const b = await request.json().catch(() => ({}));
+    const text = String(b.text || "").replace(/[\r\n\t]+/g, " ").trim();
+    if (!text) return err(400, "내용을 입력해 주세요.");
+    if ([...text].length > CHAT_MAX) return err(400, `${CHAT_MAX}자까지 쓸 수 있어요.`);
+    const isAdmin = this.sessionIsAdmin(s);
+    if (!isAdmin && !this.liveRt().on) return err(409, "방송이 시작되면 채팅할 수 있어요.");
+    const mu = this.first(`SELECT until FROM chat_mute WHERE emp=?`, s.emp);
+    if (!isAdmin && mu && mu.until > Date.now()) return err(403, `매니저가 잠시 채팅을 멈췄어요. ${Math.ceil((mu.until - Date.now()) / 60e3)}분 뒤에 다시 쓸 수 있어요.`);
+    if (this.limited("chat:" + s.pid, 1, 2000)) return err(429, "2초에 한 번 보낼 수 있어요.");
+    this.chatPost(isAdmin && b.asManager ? "ann" : "chat", text, { emp: s.emp, pid: s.pid });
+    return json({ ok: true });
+  }
+
+  async liveReact(request) {
+    const s = this.session(request);
+    if (!s) return err(401, "로그인이 필요합니다.");
+    const b = await request.json().catch(() => ({}));
+    if (!REACTS[b.r]) return err(400, "반응을 확인해 주세요.");
+    if (this.limited("react:" + s.pid, 3, 2000)) return json({ ok: true, dropped: true });
+    this._rx = this._rx || {};
+    this._rx[b.r] = (this._rx[b.r] || 0) + 1;
+    if (!this._rxT) this._rxT = setTimeout(() => { const c = this._rx; this._rx = {}; this._rxT = null; this.sendAll(JSON.stringify({ type: "react", c })); }, 600);
+    return json({ ok: true });
+  }
+
+  async liveAdmin(b, sess) {
+    const a = String(b.a || "");
+    const rt = this.liveRt();
+    const cur = rt.itemId ? this.first(`SELECT * FROM items WHERE id=?`, rt.itemId) : null;
+    const busy = cur && !cur.settled_at && ["open", "countdown", "paused"].includes(rt.phase);
+    const won = (n) => Number(n).toLocaleString("ko-KR") + "원";
+    const intro = (it) => this.chatPost("ann", `다음 물품은 ‘${it.name}’예요! 시작가 ${won(Math.max(it.start_price, it.step))} · 호가 ${won(it.step)}`, { itemId: it.id });
+    const done = async () => { this.sendLive(); return json({ ok: true, live: this.liveState(true) }); };
+    if (a === "settings") {
+      if ("at" in b) { const t = int(b.at); t > 0 ? this.setSetting("live_at", t) : this.run(`DELETE FROM settings WHERE key='live_at'`); }
+      if (typeof b.url === "string") {
+        const u = b.url.trim().slice(0, 300);
+        if (u && !liveEmbed(u)) return err(400, "유튜브나 비메오 영상 주소를 넣어 주세요.");
+        u ? this.setSetting("live_url", u) : this.run(`DELETE FROM settings WHERE key='live_url'`);
+      }
+      this.audit(sess, "라이브 설정", null, [("at" in b) ? "방송 시각" : "", typeof b.url === "string" ? "영상 주소" : ""].filter(Boolean).join(", "));
+      this.broadcast(); return done();
+    }
+    if (a === "order") {
+      const ids = Array.isArray(b.ids) ? b.ids.map(String) : [];
+      ids.forEach((id, i) => this.run(`UPDATE items SET live_ord=? WHERE id=? AND is_live=1`, i + 1, id));
+      this.broadcast(); return done();
+    }
+    if (a === "onair") {
+      if (!b.on && busy) return err(409, "진행 중인 품목을 먼저 마감하거나 유찰 처리해 주세요.");
+      this.saveRt({ ...rt, on: !!b.on });
+      this.audit(sess, b.on ? "라이브 방송 시작" : "라이브 방송 종료", null);
+      this.chatPost("ann", b.on ? "지금부터 라이브 경매를 시작합니다! 함께해 주셔서 고마워요 ♥" : "오늘 라이브 경매는 여기까지예요. 참여해 주셔서 고마워요 ♥");
+      this.broadcast(); return done();
+    }
+    if (a === "select" || a === "next") {
+      if (busy) return err(409, "지금 품목을 먼저 마감하거나 유찰 처리해 주세요.");
+      const rows = this.liveItems();
+      const it = a === "select" ? rows.find((r) => r.id === String(b.itemId || "")) : this.pickNext(rows, rt.itemId);
+      if (!it) return err(404, a === "next" ? "남은 품목이 없어요." : "품목을 찾을 수 없어요.");
+      if (it.settled_at) return err(409, "이미 끝난 품목이에요. ‘다시 부르기’를 먼저 눌러 주세요.");
+      if (it.live_state === "later") this.run(`UPDATE items SET live_state='wait' WHERE id=?`, it.id);
+      this.saveRt({ ...rt, itemId: it.id, phase: "ready", cdEnd: null });
+      this.audit(sess, "라이브 품목 시작", it);
+      intro(it); this.broadcast(); return done();
+    }
+    if (!cur && a !== "say" && a !== "chatdel" && a !== "mute" && a !== "later" && a !== "recall" && a !== "step") return err(409, "먼저 진행할 품목을 골라 주세요.");
+    if (a === "open") {
+      if (cur.settled_at) return err(409, "이미 끝난 품목이에요.");
+      if (!rt.on) return err(409, "먼저 ‘방송 시작’을 눌러 주세요.");
+      if (rt.phase === "open" || rt.phase === "countdown") return err(409, "이미 입찰 중이에요.");
+      const resume = rt.phase === "paused";
+      this.saveRt({ ...rt, phase: "open", cdEnd: null });
+      this.chatPost("ann", resume ? "입찰을 다시 시작합니다!" : `입찰 시작합니다! ${won(this.liveAsk(cur, this.topBid(cur.id, LIVE_FAR)))}부터 손들어 주세요 ✋`, { itemId: cur.id });
+      if (!resume) this.audit(sess, "라이브 입찰 시작", cur);
+      await this.scheduleAlarm(); return done();
+    }
+    if (a === "countdown") {
+      if (rt.phase !== "open" && rt.phase !== "countdown") return err(409, "입찰 중일 때만 마감할 수 있어요.");
+      const nrt = { ...rt, phase: "countdown", cdEnd: Date.now() + LIVE_COUNTDOWN_MS };
+      this.saveRt(nrt);
+      this.chatPost("ann", "5초 후 입찰을 마감합니다!", { itemId: cur.id });
+      await this.armCountdown(nrt); return done();
+    }
+    if (a === "pause") {
+      if (rt.phase !== "open" && rt.phase !== "countdown") return err(409, "입찰 중일 때만 멈출 수 있어요.");
+      this.saveRt({ ...rt, phase: "paused", cdEnd: null });
+      this.chatPost("ann", "잠시 입찰을 멈출게요. 조금만 기다려 주세요");
+      await this.scheduleAlarm(); return done();
+    }
+    if (a === "pass") {
+      if (cur.settled_at) return err(409, "이미 끝난 품목이에요.");
+      if (this.topBid(cur.id, LIVE_FAR)) return err(409, "손든 분이 있어서 유찰할 수 없어요.\n마감 카운트다운으로 끝내 주세요.");
+      this.audit(sess, "라이브 유찰 처리", cur);
+      await this.liveClose(); return done();
+    }
+    if (a === "undo") {
+      if (cur.settled_at) return err(409, "낙찰이 확정된 품목은 취소할 수 없어요.");
+      const top = this.topBid(cur.id, LIVE_FAR);
+      if (!top) return err(409, "취소할 입찰이 없어요.");
+      this.run(`DELETE FROM bids WHERE id=?`, top.id);
+      this.run(`UPDATE chat SET del=1 WHERE kind='bid' AND item_id=? AND amount=? AND pid=?`, cur.id, top.amount, top.pid);
+      this.audit(sess, "라이브 입찰 취소", cur, `사번 ${top.emp} · ${won(top.amount)}`);
+      this.sendAll(JSON.stringify({ type: "chatreload" }));
+      this.chatPost("ann", `${won(top.amount)} 손들기를 취소했어요. 지금 금액은 ${won(this.liveAsk(cur, this.topBid(cur.id, LIVE_FAR)))}이에요`, { itemId: cur.id });
+      this.broadcast(); return done();
+    }
+    if (a === "step") {
+      const it = b.itemId ? this.first(`SELECT * FROM items WHERE id=? AND is_live=1`, String(b.itemId)) : cur;
+      const st = int(b.step);
+      if (!it) return err(404, "품목을 찾을 수 없어요.");
+      if (!(st > 0) || st > MAX_AMOUNT) return err(400, "호가 단위를 확인해 주세요.");
+      if (it.settled_at) return err(409, "이미 끝난 품목이에요.");
+      this.run(`UPDATE items SET step=?, raises=? WHERE id=?`, st, JSON.stringify([1, 2, 3, 5].map((k) => k * st)), it.id);
+      this.audit(sess, "라이브 호가 변경", it, `${won(it.step)} → ${won(st)}`);
+      if (cur && it.id === cur.id && rt.phase !== "idle") this.chatPost("ann", `이제부터 호가는 ${won(st)}씩이에요! 다음 금액 ${won(this.liveAsk({ ...it, step: st }, this.topBid(it.id, LIVE_FAR)))}`, { itemId: it.id });
+      this.broadcast(); return done();
+    }
+    if (a === "later") {
+      const it = this.first(`SELECT * FROM items WHERE id=? AND is_live=1`, String(b.itemId || rt.itemId || ""));
+      if (!it) return err(404, "품목을 찾을 수 없어요.");
+      if (it.settled_at) return err(409, "이미 끝난 품목이에요.");
+      if (rt.itemId === it.id) {
+        if (busy || this.topBid(it.id, LIVE_FAR)) return err(409, "입찰이 진행된 품목은 뒤로 미룰 수 없어요.");
+        this.saveRt({ ...rt, itemId: null, phase: "idle", cdEnd: null });
+      }
+      this.run(`UPDATE items SET live_ord=?, live_state='later' WHERE id=?`, this.nextLiveOrd(), it.id);
+      this.audit(sess, "라이브 순서 미루기", it);
+      this.broadcast(); return done();
+    }
+    if (a === "recall") {
+      const it = this.first(`SELECT * FROM items WHERE id=? AND is_live=1`, String(b.itemId || ""));
+      if (!it) return err(404, "품목을 찾을 수 없어요.");
+      if (it.live_state !== "pass") return err(409, "유찰된 품목만 다시 부를 수 있어요.");
+      this.run(`UPDATE items SET end_at=?, base_end_at=?, settled_at=NULL, winner_bid_id=NULL, live_state='wait', live_ord=? WHERE id=?`, LIVE_FAR, LIVE_FAR, this.nextLiveOrd(), it.id);
+      this.audit(sess, "라이브 유찰 다시 부르기", it);
+      this.broadcast(); return done();
+    }
+    if (a === "say") {
+      const text = String(b.text || "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 200);
+      if (!text) return err(400, "내용을 입력해 주세요.");
+      this.chatPost("ann", text); return done();
+    }
+    if (a === "chatdel") {
+      this.run(`UPDATE chat SET del=1 WHERE id=?`, int(b.id));
+      this.sendAll(JSON.stringify({ type: "chatdel", id: int(b.id) }));
+      return done();
+    }
+    if (a === "mute") {
+      const r = this.first(`SELECT emp FROM chat WHERE id=?`, int(b.id));
+      if (!r || !r.emp) return err(404, "메시지를 찾을 수 없어요.");
+      const min = Math.max(1, Math.min(60, int(b.minutes) || 5));
+      this.run(`INSERT INTO chat_mute(emp,until) VALUES(?,?) ON CONFLICT(emp) DO UPDATE SET until=excluded.until`, r.emp, Date.now() + min * 60e3);
+      this.audit(sess, "채팅 금지", null, `사번 ${r.emp} · ${min}분`);
+      return done();
+    }
+    return err(400, "알 수 없는 동작이에요.");
+  }
+
   /* ---------------- admin ---------------- */
   readItemBody(b, partial = false) {
     const out = {};
@@ -443,7 +786,9 @@ export class Auction extends DurableObject {
       out.step = int(b.step); if (!(out.step > 0)) throw new Error("버튼 금액을 확인해 주세요.");
       out.raises = JSON.stringify([1, 3, 5, 10].map((k) => k * out.step));
     } else if (!partial) { out.step = DEFAULT_RAISES[0]; out.raises = JSON.stringify(DEFAULT_RAISES); }
-    if (need("endAt")) { out.end_at = int(b.endAt); if (!(out.end_at > 0)) throw new Error("종료 시각을 확인해 주세요."); }
+    if (b.live !== undefined) out.is_live = b.live ? 1 : 0;
+    if (out.is_live) out.end_at = LIVE_FAR;
+    else if (need("endAt")) { out.end_at = int(b.endAt); if (!(out.end_at > 0)) throw new Error("종료 시각을 확인해 주세요."); }
     return out;
   }
 
@@ -471,13 +816,16 @@ export class Auction extends DurableObject {
     let mm;
     try {
       if (p === "/overview" && m === "GET") return json(this.adminOverview());
+      if (p === "/live" && m === "GET") return json({ live: this.liveState(true), msgs: this.chatRecent(true) });
+      if (p === "/live" && m === "POST") return this.liveAdmin(await body(), sess);
 
       if (p === "/items" && m === "POST") {
         const d = this.readItemBody(await body());
         if (this.first(`SELECT 1 AS x FROM items WHERE no=?`, d.no)) return err(409, "다른 관리자가 방금 물품을 등록했어요.\n다시 저장해 주세요.");
         const id = "i" + Date.now().toString(36) + randHex(2);
-        this.run(`INSERT INTO items(id,no,name,description,donor,start_price,step,raises,end_at,base_end_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-          id, d.no, d.name, d.description, d.donor, d.start_price, d.step, d.raises, d.end_at, d.end_at, Date.now());
+        this.run(`INSERT INTO items(id,no,name,description,donor,start_price,step,raises,end_at,base_end_at,created_at,is_live,live_ord,live_state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          id, d.no, d.name, d.description, d.donor, d.start_price, d.step, d.raises, d.end_at, d.end_at, Date.now(),
+          d.is_live ? 1 : 0, d.is_live ? this.nextLiveOrd() : null, d.is_live ? "wait" : null);
         this.audit(sess, "물품 등록", { no: d.no, name: d.name }, `시작가 ${d.start_price.toLocaleString("ko-KR")}원`);
         await this.afterItemChange();
         return json({ ok: true, id });
@@ -490,6 +838,13 @@ export class Auction extends DurableObject {
           const d = this.readItemBody(await body(), true);
           if (d.no && this.first(`SELECT 1 AS x FROM items WHERE no=? AND id<>?`, d.no, id)) return err(409, "다른 관리자가 방금 물품을 등록했어요.\n다시 저장해 주세요.");
           const merged = { ...it, ...d };
+          if (d.is_live !== undefined && !!d.is_live !== !!it.is_live) {
+            if (this.liveRt().itemId === id) return err(409, "방송에서 진행 중인 품목은 바꿀 수 없어요.");
+            if (d.is_live) this.run(`UPDATE items SET is_live=1, live_ord=?, live_state='wait' WHERE id=?`, this.nextLiveOrd(), id);
+            else this.run(`UPDATE items SET is_live=0, live_ord=NULL, live_state=NULL WHERE id=?`, id);
+          }
+          // 진행이 끝난 라이브 품목은 종료 시각을 건드리지 않음
+          if (merged.is_live && it.settled_at) { merged.end_at = it.end_at; delete d.end_at; }
           // 종료 시각을 미래로 바꾸면 다시 진행중으로 되돌림
           const reopen = it.settled_at && merged.end_at > Date.now();
           this.run(`UPDATE items SET no=?,name=?,description=?,donor=?,start_price=?,step=?,raises=?,end_at=?,settled_at=?,winner_bid_id=? WHERE id=?`,
@@ -513,6 +868,7 @@ export class Auction extends DurableObject {
           this.run(`DELETE FROM images WHERE item_id=?`, id);
           this.run(`DELETE FROM photos WHERE item_id=?`, id);
           this.run(`DELETE FROM wishes WHERE item_id=?`, id);
+          if (this.liveRt().itemId === id) this.saveRt({ ...this.liveRt(), itemId: null, phase: "idle" });
           await this.afterItemChange();
           return json({ ok: true });
         }
@@ -669,7 +1025,8 @@ export class Auction extends DurableObject {
       if (p === "/reset-all" && m === "POST") {
         const b = await body();
         if (b.confirm !== "전체삭제") return err(400, "확인 문구가 필요합니다.");
-        for (const t of ["items", "images", "photos", "bids", "sms_log", "wishes"]) this.run(`DELETE FROM ${t}`);
+        for (const t of ["items", "images", "photos", "bids", "sms_log", "wishes", "chat", "chat_mute"]) this.run(`DELETE FROM ${t}`);
+        this.run(`DELETE FROM settings WHERE key='live_rt'`); this._rt = null;
         this.audit(sess, "전체 초기화", null);
         await this.afterItemChange();
         return json({ ok: true });

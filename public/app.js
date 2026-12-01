@@ -1,11 +1,14 @@
-import { $, $$, esc, won, fmtDT, fmtDTs, fmtDTfull, countdown, digits, toast, modal, GIFT_PH, imgUrl, connectLive, applyFavicon } from "./common.js";
+import { $, $$, esc, won, fmtDT, fmtDTs, fmtDTfull, countdown, digits, toast, modal, GIFT_PH, imgUrl, connectLive, applyFavicon, splitTime, pad } from "./common.js";
+import { thumbTag, phaseText, chatAppend, chatReset, floatReacts } from "./live-ui.js";
 
 const LS = "auction.session.v1";
 const S = {
   items: [], loaded: false, offset: 0, event: "연말 나눔 경매",
   me: null, filter: "all", prevPrice: {}, detail: null, detailId: null, busy: false,
   schedule: { startAt: null, wishEndAt: null }, myWishes: {},
+  live: null, promoOpen: false, lbusy: false, viewing: false,
 };
+let conn = null;
 // 일정은 서버 시각 기준으로 매번 계산
 const started = () => !S.schedule.startAt || now() >= S.schedule.startAt;
 const wishOpen = () => !started() && (!S.schedule.wishEndAt || now() < S.schedule.wishEndAt);
@@ -39,9 +42,12 @@ async function boot() {
   S.me = loadMe();
   S.myItems = new Set(JSON.parse(localStorage.getItem(LS + ".items") || "[]"));
   if (S.me) { try { const m = await api("/api/me"); S.me.isAdmin = !!m.isAdmin; saveMe(S.me); await loadMy(); } catch (e) { if (e.status === 401) { S.me = null; saveMe(null); } } }
-  connectLive({
+  conn = connectLive({
+    onOpen: () => { if (S.viewing) conn.send({ t: "view", on: true }); },
+    onMsg: onLiveMsg,
     onState: (d) => {
       S.offset = d.now - Date.now();
+      if (d.live) S.live = d.live;
       const before = S.loaded ? S.items : null;
       S.items = d.items; S.loaded = true;
       if (d.notice !== undefined) S.notice = d.notice;
@@ -76,7 +82,7 @@ async function loadMy() {
 }
 /* ---------------- 추월 알림 ---------------- */
 function checkOutbid(prev, it) {
-  if (!S.me || !prev || !prev.top || !it.top) return;
+  if (!S.me || !prev || !prev.top || !it.top || it.live) return;
   if (prev.top.pid !== S.me.pid || it.top.pid === S.me.pid) return; // 내가 최고가였다가 다른 사람에게 넘어간 경우만
   if (it.endAt - now() <= 0) return;
   outbidAlert(it);
@@ -115,20 +121,22 @@ function rememberMine(itemId) {
 }
 
 /* ---------------- routing / render ---------------- */
-const route = () => { const h = location.hash.slice(1); return h.startsWith("item-") ? { v: "item", id: h.slice(5) } : { v: "list" }; };
+const route = () => { const h = location.hash.slice(1); return h.startsWith("item-") ? { v: "item", id: h.slice(5) } : h === "live" ? { v: "live" } : { v: "list" }; };
 
 function render() {
   renderWho();
   const app = $("#app");
   if (!S.me) { renderLogin(app); return; }
   const r = route();
+  setViewing(r.v === "live");
+  if (r.v === "live") { renderLive(app); return; }
   if (r.v === "item") { if (S.detailId !== r.id) { S.detailId = r.id; S.detail = null; loadDetail(r.id); } renderItem(app, r.id); return; }
   S.detailId = null;
   renderList(app);
 }
 function renderWho() {
   const w = $("#who");
-  w.innerHTML = S.me ? `<span>사번 ${esc(S.me.emp)}</span>${S.me.isAdmin ? `<a class="hbtn" href="/admin.html">관리자</a>` : ""}<button class="hbtn" id="logout">로그아웃</button>` : "";
+  w.innerHTML = S.me && route().v === "live" ? `<a class="hbtn" href="#">← 경매 목록</a>` : S.me ? `<span>사번 ${esc(S.me.emp)}</span>${S.me.isAdmin ? `<a class="hbtn" href="/admin.html">관리자</a>` : ""}<button class="hbtn" id="logout">로그아웃</button>` : "";
   const b = $("#logout");
   if (b) b.onclick = async () => {
     if (!(await modal({ title: "로그아웃", body: "로그아웃할까요?\n입찰 내역은 그대로 남아 있습니다.", ok: "로그아웃" }))) return;
@@ -175,6 +183,7 @@ function renderLogin(app) {
 /* ---------------- list ---------------- */
 function badge(it, s) {
   if (s.closed) return s.sold ? `<span class="badge b-done">낙찰완료</span>` : `<span class="badge b-none">유찰</span>`;
+  if (it.live && !s.pre) return `<span class="badge b-soon">라이브</span>`;
   if (s.pre) return wishOpen() ? `<span class="badge b-wish">희망가 접수중</span>` : `<span class="badge b-none">경매 전</span>`;
   if (it.extended) return `<span class="badge b-soon">🔥 연장전</span>`;
   if (s.left < 3600e3) return `<span class="badge b-soon">마감임박</span>`;
@@ -184,25 +193,26 @@ function renderList(app) {
   if (app.dataset.view !== "list") {
     app.dataset.view = "list";
     app.innerHTML = `<div class="wrap"><section class="hero"><h1>마음을 나누는 <em>연말 경매</em></h1><p>임직원이 기부한 물품을 경매로 나눕니다. 수익금은 전액 기부됩니다.</p>
-      <div id="sched"></div><div id="notice"></div><div class="stats" id="stats"></div><div class="filters" id="filters"></div></section><div class="grid" id="grid"></div></div>`;
+      <div id="sched"></div><div id="livePromo"></div><div id="notice"></div><div class="stats" id="stats"></div><div class="filters" id="filters"></div></section><div class="grid" id="grid"></div></div>`;
   }
-  const rows = S.items.map((it) => [it, st(it)]);
+  const rows = S.items.filter((it) => !it.live).map((it) => [it, st(it)]); // 라이브 품목은 예고 카드에서만
   $("#sched").innerHTML = schedBanner();
+  renderPromo();
   renderNotice();
   const live = rows.filter(([, s]) => !s.closed && !s.pre).length;
-  const total = rows.reduce((a, [it]) => a + (it.top ? it.top.amount : 0), 0);
+  const total = S.items.reduce((a, it) => a + (it.top ? it.top.amount : 0), 0);
   const bids = rows.reduce((a, [it]) => a + it.bidCount, 0);
   const myTop = rows.filter(([, s]) => s.mineTop).length;
-  $("#stats").innerHTML = `<div class="stat"><b>${S.items.length}</b><span>전체 물품</span></div>${started() ? `<div class="stat"><b>${live}</b><span>진행중</span></div>` : `<div class="stat"><b>${rows.filter(([, s]) => s.myWish).length}</b><span>내가 희망가 남긴 물품</span></div>`}${S.me?.isAdmin ? `<div class="stat"><b>${bids}</b><span>총 입찰</span></div>` : ""}<div class="stat"><b>${total.toLocaleString("ko-KR")}</b><span>현재 모금액(원)</span></div>${myTop ? `<div class="stat hl"><b>${myTop}</b><span>내가 최고가인 물품</span></div>` : ""}`;
+  $("#stats").innerHTML = `<div class="stat"><b>${rows.length}</b><span>전체 물품</span></div>${started() ? `<div class="stat"><b>${live}</b><span>진행중</span></div>` : `<div class="stat"><b>${rows.filter(([, s]) => s.myWish).length}</b><span>내가 희망가 남긴 물품</span></div>`}${S.me?.isAdmin ? `<div class="stat"><b>${bids}</b><span>총 입찰</span></div>` : ""}<div class="stat"><b>${total.toLocaleString("ko-KR")}</b><span>현재 모금액(원)</span></div>${myTop ? `<div class="stat hl"><b>${myTop}</b><span>내가 최고가인 물품</span></div>` : ""}`;
   const F = started() ? [["all", "전체"], ["live", "진행중"], ["mine", "내 입찰"], ["done", "종료"]] : [["all", "전체"], ["mine", "내 희망가"]];
   $("#filters").innerHTML = F.map(([k, l]) => `<button class="chip ${S.filter === k ? "on" : ""}" data-f="${k}">${l}</button>`).join("");
   $$("#filters button").forEach((b) => (b.onclick = () => { S.filter = b.dataset.f; renderList(app); }));
   const grid = $("#grid");
   if (!S.loaded) { grid.innerHTML = `<div class="center" style="grid-column:1/-1">불러오는 중…</div>`; grid.dataset.sig = ""; return; }
   const shown = rows.filter(([, s]) => S.filter === "all" || (S.filter === "live" && !s.closed && !s.pre) || (S.filter === "done" && s.closed) || (S.filter === "mine" && (s.mineIn || s.mineTop || (s.pre && s.myWish))));
-  if (!S.items.length || !shown.length) {
+  if (!rows.length || !shown.length) {
     grid.dataset.sig = "";
-    grid.innerHTML = `<div class="center" style="grid-column:1/-1">${S.items.length ? "해당하는 물품이 없습니다." : "아직 등록된 물품이 없습니다."}</div>`;
+    grid.innerHTML = `<div class="center" style="grid-column:1/-1">${rows.length ? "해당하는 물품이 없습니다." : "아직 등록된 물품이 없습니다."}</div>`;
     return;
   }
   const sig = shown.map(([it]) => `${it.id}:${it.imgVer}`).join("|");
@@ -359,10 +369,20 @@ function renderItem(app, id) {
   } else
   $("#hist").innerHTML = !bids ? `<li class="empty">불러오는 중…</li>` : bids.length
     ? bids.map((b, i) => `<li class="${i === 0 ? "top" : ""}"><span>${i === 0 ? (s.closed ? "🏆 " : "👑 ") : ""}${S.me && b.pid === S.me.pid ? `<b>나</b> (${esc(b.emp)})` : esc(b.emp)}</span><span>${won(b.amount)}</span><span style="color:var(--muted)">${fmtDT(b.at)}</span></li>`).join("")
-    : `<li class="empty">첫 입찰자가 되어 보세요!</li>`;
+    : `<li class="empty">${it.live ? "방송에서 손든 기록이 여기에 보여요." : "첫 입찰자가 되어 보세요!"}</li>`;
 
   const area = $("#bidArea");
+  $("#bidPanel dl.kv").classList.toggle("hidden", s.pre || (it.live && !s.closed));
   if (s.pre) { renderWish(area, it, s); return; }
+  if (it.live && !s.closed) {
+    const lv = S.live || {}, mode = "live:" + !!lv.on + ":" + it.step + ":" + it.start;
+    if (area.dataset.mode !== mode) {
+      area.dataset.mode = mode;
+      area.innerHTML = `<div class="lv-detail"><b>🔴 라이브 방송 경매 품목이에요</b><br>${lv.on ? "지금 방송 중이에요! 들어가서 손들어 보세요." : `${esc(liveWhen(lv.at))}에<br>방송에서 손들기로 입찰해요.`}<br><span style="font-size:13px;color:var(--muted)">시작가 ${won(Math.max(it.start, it.step))} · 호가 ${won(it.step)}</span></div>
+        ${lv.on ? `<a class="btn" href="#live" style="display:block;text-align:center;margin-top:10px;background:var(--red)">▶ 라이브 들어가기</a>` : ""}`;
+    }
+    return;
+  }
   if (s.closed) {
     const mode = "closed:" + (it.top ? it.top.pid : "") + ":" + s.mineTop;
     if (area.dataset.mode !== mode) {
@@ -422,6 +442,7 @@ function updateMbar() {
   $("#mprice").textContent = won(it.top ? it.top.amount : it.start);
   const cd = $("#mcd"); cd.dataset.end = it.endAt; updateCd(cd);
   const b = $("#mgo");
+  if (it.live && !s.closed && !s.pre) { b.textContent = "라이브 보기"; b.disabled = false; b.onclick = () => (location.hash = "live"); $("#mcd").textContent = ""; delete $("#mcd").dataset.end; return; }
   b.textContent = s.pre ? (wishOpen() ? (s.myWish ? "희망가 수정" : "희망가 남기기") : "경매 전") : s.closed ? (s.mineTop ? "♥ 낙찰" : "경매 종료") : s.mineTop ? "내가 최고가" : "입찰하기";
   b.disabled = s.closed || (s.pre && !wishOpen());
   if (s.pre) { $("#mlabel").textContent = "경매 시작"; $("#mprice").textContent = fmtDT(S.schedule.startAt); $("#mcd").dataset.start = S.schedule.startAt; } else delete $("#mcd").dataset.start;
@@ -487,8 +508,161 @@ async function doBid(id, amount) {
 let flipSig = "";
 function tick() {
   $$(".cd[data-end],.cd[data-start]").forEach(updateCd);
+  tickLive();
   const sig = (started() ? "S" : "P") + (wishOpen() ? "W" : "") + S.items.map((it) => { const l = it.endAt - now(); return l <= 0 ? "c" : l < 3600e3 ? "h" : "o"; }).join("");
   if (sig !== flipSig) { flipSig = sig; render(); }
+}
+
+/* ---------------- 라이브 ---------------- */
+function liveWhen(at) {
+  if (!at) return "방송 시간 미정";
+  const d = new Date(at), h = d.getHours();
+  return `${d.getMonth() + 1}월 ${d.getDate()}일(${"일월화수목금토"[d.getDay()]}) ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시${d.getMinutes() ? ` ${d.getMinutes()}분` : ""}`;
+}
+function dday(at) {
+  const a = new Date(now()), b = new Date(at);
+  const days = Math.round((new Date(b.getFullYear(), b.getMonth(), b.getDate()) - new Date(a.getFullYear(), a.getMonth(), a.getDate())) / 864e5);
+  return days > 0 ? `D-${days}` : days === 0 ? "D-DAY" : "";
+}
+function setViewing(on) {
+  if (S.viewing === on) return;
+  S.viewing = on;
+  if (conn) conn.send({ t: "view", on });
+}
+function onLiveMsg(d) {
+  if (d.type === "live") {
+    S.offset = d.now - Date.now(); S.live = d.live;
+    const r = route().v;
+    if (r === "live") updateLive(); else if (r === "list") renderPromo(); else if (r === "item") render();
+  } else if (d.type === "chat") {
+    const box = $("#lvMsgs"); if (box) chatAppend(box, [d.msg], { mePid: S.me?.pid });
+  } else if (d.type === "chatdel") {
+    $(`#lvMsgs [data-id="${d.id}"]`)?.remove();
+  } else if (d.type === "chatreload") {
+    if (route().v === "live") loadChat();
+  } else if (d.type === "react") {
+    floatReacts($("#lvFloats"), d.c);
+  }
+}
+// 목록 맨 위 예고 카드
+function renderPromo() {
+  const el = $("#livePromo"); if (!el) return;
+  const lv = S.live;
+  if (!lv || !lv.queue || !lv.queue.length) { el.innerHTML = ""; el.dataset.sig = ""; return; }
+  const sig = JSON.stringify([lv.on, lv.at, S.promoOpen, lv.queue, lv.item && [lv.item.id, lv.item.top && lv.item.top.amount, lv.item.ask], lv.viewers]);
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  if (lv.on) {
+    const it = lv.item;
+    el.innerHTML = `<div class="lv-promo on"><span class="lv-k"><i></i>지금 라이브 중</span><span class="lv-viewers">👀 ${lv.viewers}명 시청 중</span>
+      <h3>라이브 경매가 진행 중이에요!</h3>
+      ${it ? `<div class="lv-now">${thumbTag(it)}<div><small>지금 경매 중 · ${it.index} / ${it.total}</small><b>${esc(it.name)}</b><span class="p">${it.top ? won(it.top.amount) : `시작가 ${won(it.ask)}`}</span></div></div>` : `<p style="margin:10px 0 12px;opacity:.9">곧 다음 물품을 소개해요.</p>`}
+      <a class="lv-go" href="#live">▶ 라이브 들어가기</a></div>`;
+    return;
+  }
+  const n = lv.queue.length;
+  el.innerHTML = `<div class="lv-promo">${lv.at && dday(lv.at) ? `<span class="lv-dday">${dday(lv.at)}</span>` : ""}<span class="lv-k"><i></i>라이브 경매 예고</span>
+    <h3>아래 품목들은 라이브로 만나요!</h3><div class="lv-when">${esc(liveWhen(lv.at))} · 사내 방송</div>
+    <div class="lv-cd" id="lvCd"><div><b data-k="d">0</b><span>일</span></div><div><b data-k="h">00</b><span>시간</span></div><div><b data-k="m">00</b><span>분</span></div><div><b data-k="s">00</b><span>초</span></div></div>
+    <button class="lv-prev" id="lvPrev">${lv.queue.slice(0, 5).map((q) => thumbTag(q)).join("")}<span class="more">${S.promoOpen ? "접기 ▴" : `${n}개 보기 ▾`}</span></button>
+    ${S.promoOpen ? `<div class="lv-list">${lv.queue.map((q) => `<button class="lv-row" data-id="${esc(q.id)}">${thumbTag(q)}<div class="n">${esc(q.name)}${q.state === "sold" ? `<small>낙찰 ${won(q.final)}</small>` : q.state === "pass" ? "<small>유찰</small>" : ""}</div><div class="sp">시작가<b>${won(Math.max(q.start, q.step))}</b></div></button>`).join("")}
+      <div class="lv-note">품목을 누르면 사진과 설명을 볼 수 있어요.<br>입찰은 방송 중에만 할 수 있어요.</div></div>` : ""}</div>`;
+  $("#lvPrev").onclick = () => { S.promoOpen = !S.promoOpen; renderPromo(); };
+  $$(".lv-row", el).forEach((b) => (b.onclick = () => (location.hash = "item-" + b.dataset.id)));
+  tickLive();
+}
+function tickLive() {
+  const cd = $("#lvCd");
+  if (cd && S.live && S.live.at) {
+    const l = S.live.at - now();
+    if (l <= 0) cd.outerHTML = `<p style="margin:12px 0;font-weight:800">곧 방송이 시작돼요! 조금만 기다려 주세요.</p>`;
+    else { const t = splitTime(l); $$("b", cd).forEach((b) => (b.textContent = b.dataset.k === "d" ? t.d : pad(t[b.dataset.k]))); }
+  }
+  if (route().v === "live" && S.live && S.live.phase === "countdown") updateLive();
+}
+
+// 방송 화면
+async function loadChat() {
+  try { const r = await api("/api/live/chat"); const box = $("#lvMsgs"); if (box) chatReset(box, r.msgs, { mePid: S.me?.pid }); } catch (e) {}
+}
+function renderLive(app) {
+  if (app.dataset.view !== "live") {
+    app.dataset.view = "live";
+    app.innerHTML = `<div class="lvp"><div class="lvp-stage">
+      <div class="lvp-left">
+        <div class="lvp-vid"><div id="lvFrame"></div><div class="lvp-badges" id="lvBadges"></div><div class="lvp-floats" id="lvFloats"></div></div>
+        <div class="lvp-cur" id="lvCur"></div>
+      </div>
+      <div class="lvp-chat"><h4>실시간 채팅 <span>매니저 안내는 초록색으로 보여요</span></h4>
+        <div class="lvp-msgs" id="lvMsgs"></div>
+        <div class="lvp-dock">
+          <div class="lvp-reacts"><button data-r="heart" aria-label="하트" style="color:#e0435f">♥</button><button data-r="clap" aria-label="박수">👏</button><button data-r="fire" aria-label="불꽃">🔥</button><input id="lvIn" maxlength="50" placeholder="응원 한마디 (50자)" autocomplete="off"><button class="send" id="lvSend">보내기</button></div>
+          <button class="lvp-hand" id="lvHand"></button><div class="lvp-msg" id="lvMsg"></div>
+        </div></div></div></div>`;
+    $$(".lvp-reacts [data-r]").forEach((b) => (b.onclick = () => api("/api/live/react", { method: "POST", body: JSON.stringify({ r: b.dataset.r }) }).catch(() => {})));
+    const send = async () => {
+      const inp = $("#lvIn"), text = inp.value.trim(); if (!text) return;
+      try { await api("/api/live/chat", { method: "POST", body: JSON.stringify({ text }) }); inp.value = ""; } catch (e) { toast(e.message); }
+    };
+    $("#lvSend").onclick = send;
+    $("#lvIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(); } });
+    $("#lvHand").onclick = liveBid;
+    loadChat();
+  }
+  updateLive();
+}
+function updateLive() {
+  if (!$("#lvCur")) return;
+  const lv = S.live || {}, it = lv.item, t = now();
+  // 영상
+  const fr = $("#lvFrame");
+  const want = lv.on && lv.embed ? lv.embed : "";
+  const fkey = want || `off:${!!lv.on}:${lv.at || ""}`;
+  if (fr.dataset.src !== fkey) {
+    fr.dataset.src = fkey;
+    fr.innerHTML = want ? `<iframe src="${esc(want)}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen title="라이브 방송"></iframe>`
+      : `<div class="off"><b>${lv.on ? "방송 화면을 준비하고 있어요" : "라이브 방송 전이에요"}</b><span>${lv.on ? "잠시만 기다려 주세요." : `${esc(liveWhen(lv.at))}에 시작해요.<br>시작하면 이 화면에서 바로 볼 수 있어요.`}</span></div>`;
+  }
+  $("#lvBadges").innerHTML = lv.on ? `<span>LIVE</span><em>👀 ${lv.viewers || 0}명 시청 중</em>` : "";
+  // 지금 물품
+  const mineTop = !!(it && it.top && S.me && it.top.pid === S.me.pid);
+  const cur = $("#lvCur");
+  const csig = JSON.stringify([it && [it.id, it.imgVer, it.top, it.ask, it.state], lv.phase, lv.on, lv.phase === "countdown" ? Math.ceil((lv.cdEnd - t) / 1000) : 0]);
+  if (cur.dataset.sig !== csig) {
+    cur.dataset.sig = csig;
+    cur.innerHTML = it ? `${thumbTag(it)}<div class="nm"><small>${esc(phaseText(lv, t))} · ${it.index}/${it.total}번째</small><b>${esc(it.name)}</b></div>
+      <div class="pr"><small>${it.top ? `${lv.phase === "closed" ? "낙찰가" : "현재 최고가"} · ${mineTop ? "나" : esc(it.top.emp)}` : "시작가"}</small><b>${won(it.top ? it.top.amount : it.ask)}</b></div><span class="lvp-state ${esc(lv.phase)}">${esc(phaseText(lv, t))}</span>`
+      : `<div class="nm"><small>${lv.on ? "잠시만요" : "방송 전"}</small><b>${lv.on ? "다음 물품을 준비하고 있어요" : "방송이 시작되면 물품을 하나씩 소개해요"}</b></div>`;
+  }
+  // 손들기 버튼
+  const h = $("#lvHand");
+  let label, sub, ok = false, mine = false;
+  if (!lv.on) { label = "방송 전이에요"; sub = "방송이 시작되면 손들 수 있어요"; }
+  else if (!it) { label = "다음 물품을 기다려 주세요"; sub = "매니저가 곧 소개해요"; }
+  else if (lv.phase === "ready") { label = `✋ ${won(it.ask)}에 손들기`; sub = "곧 입찰이 시작돼요"; }
+  else if (lv.phase === "paused") { label = "잠시 멈췄어요"; sub = "매니저 안내를 기다려 주세요"; }
+  else if (lv.phase === "closed") { mine = mineTop; label = it.state === "sold" ? (mineTop ? "♥ 축하해요! 낙찰됐어요" : "♥ 낙찰됐어요") : "유찰됐어요"; sub = mineTop ? "입력하신 번호로 안내 문자를 드려요" : "다음 물품을 기다려 주세요"; }
+  else if (mineTop) { mine = true; label = "♥ 지금 내가 최고가예요"; sub = "다른 분이 손들면 다시 손들 수 있어요"; }
+  else { ok = true; label = `✋ ${won(it.ask)}에 손들기`; sub = lv.phase === "countdown" ? `마감까지 ${Math.max(0, Math.ceil((lv.cdEnd - t) / 1000))}초 · 누르면 바로 입찰돼요` : "누르면 바로 입찰돼요"; }
+  h.innerHTML = `${esc(label)}<small>${esc(sub)}</small>`;
+  h.disabled = !ok || S.lbusy;
+  h.classList.toggle("lv-mine", mine);
+  h.dataset.amt = it ? it.ask : "";
+  h.dataset.id = it ? it.id : "";
+}
+async function liveBid() {
+  const h = $("#lvHand"), amount = Number(h.dataset.amt), itemId = h.dataset.id;
+  if (!amount || !itemId || S.lbusy) return;
+  S.lbusy = true; updateLive();
+  const m = $("#lvMsg"); m.textContent = "";
+  try {
+    await api("/api/live/bid", { method: "POST", body: JSON.stringify({ itemId, amount }) });
+    toast(`${won(amount)} 손들었어요!`);
+    try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
+  } catch (e) {
+    m.textContent = e.message;
+    clearTimeout(liveBid._t); liveBid._t = setTimeout(() => (m.textContent = ""), 5000);
+  } finally { S.lbusy = false; updateLive(); }
 }
 
 boot();

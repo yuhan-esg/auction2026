@@ -335,3 +335,71 @@ test("같은 금액 동시 입찰 안내, 공지, 관리자 작업 기록", asyn
   assert.ok(log.some((x) => x.action === "설정 변경" && /공지/.test(x.detail)));
   assert.equal((await a("GET", "/api/admin/log")).status, 403, "일반 참여자는 기록 못 봄");
 });
+
+test("라이브 경매: 등록, 순서, 손들기, 동시 손들기, 카운트다운 낙찰, 유찰, 채팅", async () => {
+  const { call, admin, login } = setup();
+  const mk = async (name, start, step) => (await admin("POST", "/items", { no: Math.floor(Math.random() * 1e6), name, start, step, live: true })).body.id;
+  const a = await mk("야돈 피규어", 30000, 5000), b = await mk("무선 청소기", 200000, 20000);
+  let st = (await call("GET", "/api/state")).body;
+  assert.deepEqual(st.live.queue.map((q) => q.name), ["야돈 피규어", "무선 청소기"]);
+  assert.ok(st.live.at > 0, "방송 시각 기본값");
+  // 웹 입찰은 막힘
+  const u1 = await login("111111"), u2 = await login("222222"), u3 = await login("333333");
+  assert.equal((await u1("POST", "/api/bid", { itemId: a, amount: 30000 })).body.code, "live_only");
+  // 방송 전에는 손들기 불가
+  assert.equal((await u1("POST", "/api/live/bid", { itemId: a, amount: 30000 })).body.code, "off_air");
+  assert.equal((await admin("POST", "/live", { a: "open" })).status, 409); // 품목 선택 전
+  await admin("POST", "/live", { a: "onair", on: true });
+  assert.equal((await admin("POST", "/live", { a: "next" })).body.live.item.name, "야돈 피규어");
+  assert.equal((await u1("POST", "/api/live/bid", { itemId: a, amount: 30000 })).body.code, "not_open");
+  await admin("POST", "/live", { a: "open" });
+  assert.equal((await u1("POST", "/api/live/bid", { itemId: a, amount: 30000 })).status, 200);
+  // 같은 금액을 늦게 누르면 먼저 도착한 사람만 인정
+  const late = await u2("POST", "/api/live/bid", { itemId: a, amount: 30000 });
+  assert.equal(late.body.code, "stale"); assert.match(late.body.error, /먼저 손들었어요[\s\S]*35,000원/);
+  assert.equal((await u1("POST", "/api/live/bid", { itemId: a, amount: 35000 })).body.code, "already_top");
+  assert.equal((await u2("POST", "/api/live/bid", { itemId: a, amount: 35000 })).status, 200);
+  // 호가 변경
+  await admin("POST", "/live", { a: "step", step: 10000 });
+  assert.equal((await call("GET", "/api/state")).body.live.item.ask, 45000);
+  // 진행 중엔 다음 품목으로 못 넘어감
+  assert.equal((await admin("POST", "/live", { a: "next" })).status, 409);
+  // 마지막 입찰 취소
+  await admin("POST", "/live", { a: "undo" });
+  assert.equal((await call("GET", "/api/state")).body.live.item.top.amount, 30000);
+  await sleep(1100);
+  assert.equal((await u3("POST", "/api/live/bid", { itemId: a, amount: 40000 })).status, 200);
+  // 카운트다운 → 마감 시각이 지나면 낙찰
+  const cd = (await admin("POST", "/live", { a: "countdown" })).body.live;
+  assert.equal(cd.phase, "countdown"); assert.ok(cd.cdEnd > Date.now());
+  await sleep(5200);
+  st = (await call("GET", "/api/state")).body;
+  const ya = st.items.find((x) => x.id === a);
+  assert.equal(ya.status, "sold"); assert.equal(ya.top.amount, 40000);
+  assert.equal(st.live.phase, "closed");
+  // 다음 품목: 아무도 안 손들면 유찰 → 다시 부르기
+  assert.equal((await admin("POST", "/live", { a: "next" })).body.live.item.name, "무선 청소기");
+  await admin("POST", "/live", { a: "open" });
+  await admin("POST", "/live", { a: "pass" });
+  st = (await call("GET", "/api/state")).body;
+  assert.equal(st.items.find((x) => x.id === b).status, "unsold");
+  await admin("POST", "/live", { a: "recall", itemId: b });
+  assert.equal((await call("GET", "/api/state")).body.items.find((x) => x.id === b).status, "live");
+  // 채팅: 길이 제한, 도배 제한, 금지
+  assert.equal((await u1("POST", "/api/live/chat", { text: "와 귀엽다" })).status, 200);
+  assert.equal((await u1("POST", "/api/live/chat", { text: "또" })).status, 429);
+  assert.equal((await u2("POST", "/api/live/chat", { text: "가".repeat(51) })).status, 400);
+  const msgs = (await call("GET", "/api/live/chat")).body.msgs;
+  const mine = msgs.find((m) => m.text === "와 귀엽다");
+  assert.equal(mine.who, "11**11"); assert.equal(mine.emp, undefined);
+  assert.ok(msgs.some((m) => m.kind === "sys" && /40,000원에 낙찰/.test(m.text)));
+  await admin("POST", "/live", { a: "mute", id: mine.id });
+  await sleep(2100);
+  assert.equal((await u1("POST", "/api/live/chat", { text: "다시" })).status, 403);
+  await admin("POST", "/live", { a: "chatdel", id: mine.id });
+  assert.ok(!(await call("GET", "/api/live/chat")).body.msgs.some((m) => m.id === mine.id));
+  // 영상 주소
+  assert.equal((await admin("POST", "/live", { a: "settings", url: "https://naver.com" })).status, 400);
+  const lv = (await admin("POST", "/live", { a: "settings", url: "https://youtu.be/abcDEF12345" })).body.live;
+  assert.match(lv.embed, /youtube-nocookie\.com\/embed\/abcDEF12345/);
+});

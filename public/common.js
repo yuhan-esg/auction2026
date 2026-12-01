@@ -50,12 +50,12 @@ export function applyFavicon(ver) {
 export const imgUrl = (it) => (it.imgVer > 0 ? `/api/img/${encodeURIComponent(it.id)}?v=${it.imgVer}` : "");
 
 // 실시간 연결 (WebSocket, 끊기면 자동 재연결 + 20초마다 보조 새로고침)
-export function connectLive({ onState, onItem, onStatus }) {
+export function connectLive({ onState, onItem, onStatus, onMsg, onOpen }) {
   let ws, retry = 0, pingT, alive = false;
   const open = () => {
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ws`);
-    ws.onopen = () => { retry = 0; alive = true; onStatus(true); clearInterval(pingT); pingT = setInterval(() => { try { ws.send("ping"); } catch (e) {} }, 25000); };
-    ws.onmessage = (e) => { if (e.data === "pong") return; try { const d = JSON.parse(e.data); if (d.type === "state") onState(d); else if (d.type === "item") (onItem || onState)(d); } catch (er) {} };
+    ws.onopen = () => { retry = 0; alive = true; onStatus(true); clearInterval(pingT); pingT = setInterval(() => { try { ws.send("ping"); } catch (e) {} }, 25000); if (onOpen) onOpen(); };
+    ws.onmessage = (e) => { if (e.data === "pong") return; let d; try { d = JSON.parse(e.data); } catch (er) { return; } if (d.type === "state") onState(d); else if (d.type === "item") (onItem || onState)(d); else if (onMsg) onMsg(d); };
     ws.onclose = () => { alive = false; onStatus(false); clearInterval(pingT); setTimeout(open, Math.min(15000, 1000 * 2 ** retry++)); };
     ws.onerror = () => { try { ws.close(); } catch (e) {} };
   };
@@ -64,4 +64,11 @@ export function connectLive({ onState, onItem, onStatus }) {
   poll();
   setInterval(() => { if (!alive) poll(); }, 20000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+  // 서버에 짧은 신호 보내기 (라이브 시청 중 표시, 매니저 인증)
+  return { send: (o) => { try { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } } catch (e) {} return false; } };
+}
+// 라이브: 남은 시간을 일·시간·분·초로
+export function splitTime(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return { d: Math.floor(s / 86400), h: Math.floor((s % 86400) / 3600), m: Math.floor((s % 3600) / 60), s: s % 60 };
 }
