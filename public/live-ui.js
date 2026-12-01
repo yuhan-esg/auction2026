@@ -2,7 +2,7 @@
 import { esc, won } from "./common.js";
 
 export const thumb = (it) => (it && it.imgVer > 0 ? `/api/img/${encodeURIComponent(it.id)}?v=${it.imgVer}` : "");
-export const thumbTag = (it, cls = "tb") => (thumb(it) ? `<img class="${cls}" alt="" src="${thumb(it)}">` : `<span class="${cls}"></span>`);
+export const thumbTag = (it, cls = "tb") => (thumb(it) ? `<img class="${cls}" alt="" src="${thumb(it)}">` : `<span class="${cls} noimg">🎁</span>`);
 
 // 진행 단계 → 참여자에게 보이는 말
 export function phaseText(lv, now) {

@@ -548,3 +548,24 @@ table.t th{background:#eef5e4;color:var(--ink)}
 .livechk input{margin-top:4px;accent-color:var(--red)}
 .livechk span{display:block;font-size:12.5px;color:var(--muted)}
 @media (max-width:860px){.lvp-left{flex:none}}
+
+/* 라이브 중 카드: 가로로 넓게 */
+.tb.noimg{display:flex;align-items:center;justify-content:center;font-size:18px;opacity:.75}
+.lv-on-l{min-width:0}
+.lv-now{max-width:none}
+.lv-now .tb{width:88px;height:66px}
+.lv-now-t{flex:1;min-width:0}
+.lv-now-t b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lv-now-p{text-align:right;white-space:nowrap;padding-right:6px}
+.lv-now-p small{display:block}
+.lv-now-p b{display:block;color:var(--red);font-size:22px;font-weight:900;font-variant-numeric:tabular-nums}
+.lv-go b{display:block;font-size:18px}
+.lv-go small{display:block;font-size:12px;font-weight:600;color:var(--muted);margin-top:2px}
+.lv-go{max-width:none;padding:10px 0}
+@media (min-width:760px){
+  .lv-promo.on{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:18px;align-items:end;padding:18px 20px}
+  .lv-promo.on .lv-now{margin:12px 0 0}
+  .lv-promo.on .lv-go{height:92px;display:flex;flex-direction:column;justify-content:center;border-radius:22px}
+  .lv-promo.on .lv-go b{font-size:20px}
+}
+@media (max-width:420px){.lv-now .tb{width:64px;height:48px}.lv-now-p b{font-size:18px}}

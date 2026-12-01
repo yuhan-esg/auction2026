@@ -614,7 +614,22 @@ function buildLiveTab() {
       <div class="row"><a class="btn ghost sm" href="/#live" target="_blank" rel="noopener">참여자 화면 미리보기</a><a class="btn sm" href="/manager.html" target="_blank" rel="noopener" style="background:var(--red)">▶ 매니저 화면 열기</a></div></div>
     <p style="font-size:13px;color:var(--muted);margin:0 0 10px;line-height:1.7">라이브 품목은 ‘물품 관리’에서 <b>라이브 방송 경매 품목</b>을 체크해서 등록해요.<br>방송 당일에는 매니저 화면에서 진행해요.</p>
     <div id="lv_list"></div>
-  </div>`;
+  </div>
+  <div class="panel" style="margin-top:16px"><h3 style="margin:0 0 10px">방송 정리</h3>
+    <div class="row" style="align-items:flex-start;gap:14px;flex-wrap:wrap">
+      <div style="flex:1;min-width:260px"><b>채팅창 비우기</b><p style="font-size:13px;color:var(--muted);margin:4px 0 8px;line-height:1.7">채팅만 모두 지워요.<br>손들기(입찰)와 낙찰 기록은 그대로 남아요.</p><button class="btn ghost sm" id="lv_clear">채팅창 비우기</button></div>
+      <div style="flex:1;min-width:260px"><b>라이브 초기화 <span style="font-weight:400;color:var(--muted)">(방송 테스트 후)</span></b><p style="font-size:13px;color:var(--muted);margin:4px 0 8px;line-height:1.7">라이브 품목의 손들기·낙찰 기록과 채팅을 모두 지우고 방송 전 상태로 돌려요.<br>방송 시각, 영상 주소, 품목 정보와 순서는 그대로예요.<br><b style="color:var(--red)">실제 방송이 끝난 뒤에는 누르지 마세요.</b></p><button class="btn red sm" id="lv_reset">라이브 초기화</button></div>
+    </div></div>`;
+  $("#lv_reset").onclick = async () => {
+    const v = await modal({ title: "라이브 초기화", body: "라이브 품목의 손들기·낙찰 기록과 채팅이 모두 지워지고\n방송 전 상태로 돌아가요. 되돌릴 수 없어요.\n계속하려면 아래에 ‘초기화’를 입력하세요.", ok: "초기화", danger: true, input: "초기화" });
+    if (v == null) return;
+    if (v !== "초기화") return toast("확인 문구가 일치하지 않습니다");
+    try { await api("/api/admin/live", { method: "POST", body: JSON.stringify({ a: "reset", confirm: v }) }); toast("라이브를 처음 상태로 돌렸어요"); await load(); refresh(); } catch (e) { toast(e.message); }
+  };
+  $("#lv_clear").onclick = async () => {
+    if (!(await modal({ title: "채팅창 비우기", body: "모든 참여자 화면에서 지금까지의 채팅이 지워져요.\n손들기(입찰)와 낙찰 기록은 그대로 남아요.", ok: "비우기", danger: true }))) return;
+    try { await api("/api/admin/live", { method: "POST", body: JSON.stringify({ a: "chatclear" }) }); toast("채팅창을 비웠어요"); } catch (e) { toast(e.message); }
+  };
   $("#lv_save").onclick = async () => {
     const m = $("#lv_msg");
     try {

@@ -554,10 +554,15 @@ function renderPromo() {
   el.dataset.sig = sig;
   if (lv.on) {
     const it = lv.item;
-    el.innerHTML = `<div class="lv-promo on"><span class="lv-k"><i></i>지금 라이브 중</span><span class="lv-viewers">👀 ${lv.viewers}명 시청 중</span>
-      <h3>라이브 경매가 진행 중이에요!</h3>
-      ${it ? `<div class="lv-now">${thumbTag(it)}<div><small>지금 경매 중 · ${it.index} / ${it.total}</small><b>${esc(it.name)}</b><span class="p">${it.top ? won(it.top.amount) : `시작가 ${won(it.ask)}`}</span></div></div>` : `<p style="margin:10px 0 12px;opacity:.9">곧 다음 물품을 소개해요.</p>`}
-      <a class="lv-go" href="#live">▶ 라이브 들어가기</a></div>`;
+    const closed = it && lv.phase === "closed";
+    el.innerHTML = `<div class="lv-promo on"><div class="lv-on-l">
+        <div><span class="lv-k"><i></i>지금 라이브 중</span>${lv.viewers > 0 ? `<span class="lv-viewers">👀 ${lv.viewers}명 시청 중</span>` : ""}</div>
+        <h3>라이브 경매가 진행 중이에요!</h3>
+        ${it ? `<div class="lv-now">${thumbTag(it)}<div class="lv-now-t"><small>${closed ? "방금 끝난 물품" : "지금 경매 중"} · ${it.index}/${it.total}번째</small><b>${esc(it.name)}</b></div>
+          <div class="lv-now-p"><small>${closed ? (it.state === "sold" ? "낙찰가" : "유찰") : it.top ? "현재 최고가" : "시작가"}</small><b>${closed && it.state !== "sold" ? "-" : won(it.top ? it.top.amount : it.ask)}</b></div></div>`
+          : `<div class="lv-now"><div class="lv-now-t"><small>잠시만요</small><b>곧 다음 물품을 소개해요</b></div></div>`}
+      </div>
+      <a class="lv-go" href="#live"><b>▶ 라이브 들어가기</b><small>영상 보면서 손들기로 입찰해요</small></a></div>`;
     return;
   }
   const n = lv.queue.length;

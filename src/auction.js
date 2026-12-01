@@ -675,7 +675,7 @@ export class Auction extends DurableObject {
       this.audit(sess, "라이브 품목 시작", it);
       intro(it); this.broadcast(); return done();
     }
-    if (!cur && a !== "say" && a !== "chatdel" && a !== "mute" && a !== "later" && a !== "recall" && a !== "step") return err(409, "먼저 진행할 품목을 골라 주세요.");
+    if (!cur && a !== "say" && a !== "chatdel" && a !== "chatclear" && a !== "reset" && a !== "mute" && a !== "later" && a !== "recall" && a !== "step") return err(409, "먼저 진행할 품목을 골라 주세요.");
     if (a === "open") {
       if (cur.settled_at) return err(409, "이미 끝난 품목이에요.");
       if (!rt.on) return err(409, "먼저 ‘방송 시작’을 눌러 주세요.");
@@ -751,6 +751,27 @@ export class Auction extends DurableObject {
       const text = String(b.text || "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 200);
       if (!text) return err(400, "내용을 입력해 주세요.");
       this.chatPost("ann", text); return done();
+    }
+    if (a === "reset") { // 방송 테스트 뒤 라이브를 처음 상태로 (방송 시각·영상 주소·품목은 그대로)
+      if (b.confirm !== "초기화") return err(400, "확인 문구가 필요합니다.");
+      const ids = this.liveItems().map((r) => r.id);
+      for (const id of ids) { this.run(`DELETE FROM bids WHERE item_id=?`, id); this.run(`DELETE FROM sms_log WHERE item_id=?`, id); }
+      this.run(`UPDATE items SET end_at=?, base_end_at=?, settled_at=NULL, winner_bid_id=NULL, live_state='wait' WHERE is_live=1`, LIVE_FAR, LIVE_FAR);
+      this.run(`UPDATE chat SET del=1 WHERE del=0`);
+      this.run(`DELETE FROM chat_mute`);
+      clearTimeout(this._cdT);
+      this.saveRt({ on: false, itemId: null, phase: "idle", cdEnd: null });
+      this.audit(sess, "라이브 초기화", null, `품목 ${ids.length}개의 손들기·낙찰 기록과 채팅 삭제`);
+      this.sendAll(JSON.stringify({ type: "chatreload" }));
+      await this.scheduleAlarm();
+      this.broadcast(); return done();
+    }
+    if (a === "chatclear") { // 방송 테스트 후·방송 종료 후 채팅창 비우기 (입찰 기록은 그대로)
+      const n = this.first(`SELECT COUNT(*) AS c FROM chat WHERE del=0`).c;
+      this.run(`UPDATE chat SET del=1 WHERE del=0`);
+      this.audit(sess, "채팅창 비우기", null, `${n}개`);
+      this.sendAll(JSON.stringify({ type: "chatreload" }));
+      return done();
     }
     if (a === "chatdel") {
       this.run(`UPDATE chat SET del=1 WHERE id=?`, int(b.id));

@@ -403,3 +403,33 @@ test("라이브 경매: 등록, 순서, 손들기, 동시 손들기, 카운트�
   const lv = (await admin("POST", "/live", { a: "settings", url: "https://youtu.be/abcDEF12345" })).body.live;
   assert.match(lv.embed, /youtube-nocookie\.com\/embed\/abcDEF12345/);
 });
+
+test("라이브: 채팅창 비우기 (입찰 기록은 그대로)", async () => {
+  const { call, admin, login } = setup();
+  const id = (await admin("POST", "/items", { no: 1, name: "테스트 물품", start: 10000, step: 1000, live: true })).body.id;
+  await admin("POST", "/live", { a: "onair", on: true }); await admin("POST", "/live", { a: "next" }); await admin("POST", "/live", { a: "open" });
+  const u = await login("111111");
+  await u("POST", "/api/live/chat", { text: "테스트" });
+  assert.equal((await u("POST", "/api/live/bid", { itemId: id, amount: 10000 })).status, 200);
+  assert.ok((await call("GET", "/api/live/chat")).body.msgs.length > 0);
+  assert.equal((await admin("POST", "/live", { a: "chatclear" })).status, 200);
+  assert.equal((await call("GET", "/api/live/chat")).body.msgs.length, 0);
+  assert.equal((await call("GET", "/api/state")).body.live.item.top.amount, 10000);
+});
+
+test("라이브 초기화: 테스트 기록 지우고 방송 전 상태로", async () => {
+  const { call, admin, login } = setup();
+  const id = (await admin("POST", "/items", { no: 1, name: "테스트 물품", start: 10000, step: 1000, live: true })).body.id;
+  await admin("POST", "/live", { a: "settings", url: "https://youtu.be/abcDEF12345" });
+  await admin("POST", "/live", { a: "onair", on: true }); await admin("POST", "/live", { a: "next" }); await admin("POST", "/live", { a: "open" });
+  const u = await login("111111");
+  await u("POST", "/api/live/bid", { itemId: id, amount: 10000 });
+  await admin("POST", "/live", { a: "countdown" }); await sleep(5200);
+  assert.equal((await call("GET", "/api/state")).body.items[0].status, "sold");
+  assert.equal((await admin("POST", "/live", { a: "reset", confirm: "아니" })).status, 400);
+  const lv = (await admin("POST", "/live", { a: "reset", confirm: "초기화" })).body.live;
+  assert.equal(lv.on, false); assert.equal(lv.item, null); assert.equal(lv.queue[0].state, "wait"); assert.ok(lv.embed);
+  const st = (await call("GET", "/api/state")).body;
+  assert.equal(st.items[0].status, "live"); assert.equal(st.items[0].bidCount, 0);
+  assert.equal((await call("GET", "/api/live/chat")).body.msgs.length, 0);
+});
