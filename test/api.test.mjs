@@ -433,3 +433,14 @@ test("라이브 초기화: 테스트 기록 지우고 방송 전 상태로", asy
   assert.equal(st.items[0].status, "live"); assert.equal(st.items[0].bidCount, 0);
   assert.equal((await call("GET", "/api/live/chat")).body.msgs.length, 0);
 });
+
+test("같은 회사 인터넷 주소에서 많은 사람이 한꺼번에 로그인해도 막히지 않음", async () => {
+  const { call } = setup();
+  let ok = 0;
+  for (let i = 0; i < 500; i++) if ((await call("POST", "/api/login", { emp: String(200000 + i), phone: "01012345678", agree: true })).status === 200) ok++;
+  assert.equal(ok, 500);
+  // 한 사번이 계속 시도하는 건 막음
+  let blocked = false;
+  for (let i = 0; i < 25; i++) if ((await call("POST", "/api/login", { emp: "123456", phone: "01012345678", agree: true })).status === 429) blocked = true;
+  assert.ok(blocked);
+});

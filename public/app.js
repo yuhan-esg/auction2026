@@ -533,10 +533,13 @@ function setViewing(on) {
 function onLiveMsg(d) {
   if (d.type === "live") {
     S.offset = d.now - Date.now(); S.live = d.live;
+    // 라이브 물품의 최고가를 목록 데이터에도 반영
+    const li = d.live.item, x = li && S.items.find((i) => i.id === li.id);
+    if (x) { x.top = li.top; x.bidCount = li.bidCount; }
     const r = route().v;
     if (r === "live") updateLive(); else if (r === "list") renderPromo(); else if (r === "item") render();
-  } else if (d.type === "chat") {
-    const box = $("#lvMsgs"); if (box) chatAppend(box, [d.msg], { mePid: S.me?.pid });
+  } else if (d.type === "chat" || d.type === "chats") {
+    const box = $("#lvMsgs"); if (box) chatAppend(box, d.msgs || [d.msg], { mePid: S.me?.pid });
   } else if (d.type === "chatdel") {
     $(`#lvMsgs [data-id="${d.id}"]`)?.remove();
   } else if (d.type === "chatreload") {

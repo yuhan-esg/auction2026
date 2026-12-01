@@ -41,7 +41,7 @@ async function boot() {
     onStatus: (ok) => { const el = $("#live"); el.classList.toggle("off", !ok); el.lastElementChild.textContent = ok ? "연결 원활" : "재연결 중"; },
     onMsg: (m) => {
       if (m.type === "live") { M.offset = m.now - Date.now(); M.live = m.live; render(); }
-      else if (m.type === "chat") chatAppend($("#mgMsgs"), [m.msg], { admin: true });
+      else if (m.type === "chat" || m.type === "chats") chatAppend($("#mgMsgs"), m.msgs || [m.msg], { admin: true });
       else if (m.type === "chatdel") $(`#mgMsgs [data-id="${m.id}"]`)?.remove();
       else if (m.type === "chatreload") reloadChat();
     },

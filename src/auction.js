@@ -370,7 +370,8 @@ export class Auction extends DurableObject {
     if (!/^\d{6}$/.test(emp)) return err(400, "사번 6자리를 정확히 입력해 주세요.");
     if (!/^01[016789]\d{7,8}$/.test(phone)) return err(400, "휴대폰 번호를 정확히 입력해 주세요.");
     if (b.agree !== true) return err(400, "개인정보 수집에 동의해 주세요.");
-    if (this.limited("login:" + this._ip, 60, 60e3)) return err(429, "로그인 시도가 너무 많습니다. 1분 뒤에 다시 해 주세요.");
+    // 회사에서는 여러 명이 같은 인터넷 주소를 쓰므로 주소당 한도는 넉넉하게, 사번당 한도는 따로
+    if (this.limited("login:" + this._ip, 3000, 60e3) || this.limited("login-emp:" + emp, 20, 60e3)) return err(429, "로그인 시도가 너무 많습니다. 1분 뒤에 다시 해 주세요.");
     let isAdmin = false;
     const wantsAdmin = b.admin === true;
     if (wantsAdmin) {
@@ -541,10 +542,17 @@ export class Auction extends DurableObject {
     const at = Date.now();
     this.run(`INSERT INTO chat(at,emp,pid,kind,text,item_id,amount,tone) VALUES(?,?,?,?,?,?,?,?)`, at, emp, pid, kind, String(text).slice(0, 300), itemId, amount, tone);
     const r = { id: this.first(`SELECT last_insert_rowid() AS id`).id, at, emp, pid, kind, text: String(text).slice(0, 300), item_id: itemId, amount, tone };
-    this.sendSplit(JSON.stringify({ type: "chat", msg: this.chatOut(r, false) }), JSON.stringify({ type: "chat", msg: this.chatOut(r, true) }));
+    // 채팅이 몰려도 0.15초 동안 모은 것을 한 번에 보냄 (시청자가 많을 때 전송 횟수를 크게 줄임)
+    (this._cq = this._cq || []).push(r);
+    if (!this._cqT) this._cqT = setTimeout(() => this.flushChat(), 150);
     // 오래된 채팅은 정리 (최근 2000개만)
     if (r.id % 200 === 0) this.run(`DELETE FROM chat WHERE id < ?`, r.id - 2000);
     return r;
+  }
+  flushChat() {
+    const q = this._cq || []; this._cq = []; this._cqT = null;
+    if (!q.length) return;
+    this.sendSplit(JSON.stringify({ type: "chats", msgs: q.map((r) => this.chatOut(r, false)) }), JSON.stringify({ type: "chats", msgs: q.map((r) => this.chatOut(r, true)) }));
   }
   async liveTick() {
     const rt = this.liveRt();
@@ -602,8 +610,7 @@ export class Auction extends DurableObject {
     if (rt.phase === "countdown") { this.saveRt({ ...rt, cdEnd: now + LIVE_COUNTDOWN_MS }); restarted = true; }
     this.chatPost("bid", "", { emp: s.emp, pid: s.pid, itemId: it.id, amount });
     if (restarted) { this.chatPost("sys", "새 손들기! 다시 5초 셀게요", { tone: "cd" }); await this.armCountdown(this.liveRt()); }
-    this.sendLive();
-    this.sendAll(JSON.stringify({ type: "item", now, item: this.summary(it) }));
+    this.sendLive(); // 가벼운 라이브 상태만 보냄 (물품 전체 정보는 마감 때 한 번)
     return json({ ok: true, amount, ask: amount + it.step });
   }
 
@@ -619,6 +626,7 @@ export class Auction extends DurableObject {
     const mu = this.first(`SELECT until FROM chat_mute WHERE emp=?`, s.emp);
     if (!isAdmin && mu && mu.until > Date.now()) return err(403, `매니저가 잠시 채팅을 멈췄어요. ${Math.ceil((mu.until - Date.now()) / 60e3)}분 뒤에 다시 쓸 수 있어요.`);
     if (this.limited("chat:" + s.pid, 1, 2000)) return err(429, "2초에 한 번 보낼 수 있어요.");
+    if (!isAdmin && this.limited("chat:all", 30, 1000)) return err(429, "지금 채팅이 아주 많아요. 잠시 뒤에 다시 보내 주세요.");
     this.chatPost(isAdmin && b.asManager ? "ann" : "chat", text, { emp: s.emp, pid: s.pid });
     return json({ ok: true });
   }
