@@ -625,7 +625,7 @@ function updateLive() {
   const fkey = want || `off:${!!lv.on}:${lv.at || ""}`;
   if (fr.dataset.src !== fkey) {
     fr.dataset.src = fkey;
-    fr.innerHTML = want ? `<iframe src="${esc(want)}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen title="라이브 방송"></iframe>`
+    fr.innerHTML = want ? `<iframe src="${esc(want)}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen title="라이브 방송"></iframe>`
       : `<div class="off"><b>${lv.on ? "방송 화면을 준비하고 있어요" : "라이브 방송 전이에요"}</b><span>${lv.on ? "잠시만 기다려 주세요." : `${esc(liveWhen(lv.at))}에 시작해요.<br>시작하면 이 화면에서 바로 볼 수 있어요.`}</span></div>`;
   }
   $("#lvBadges").innerHTML = lv.on ? `<span>LIVE</span><em>👀 ${lv.viewers || 0}명 시청 중</em>` : "";

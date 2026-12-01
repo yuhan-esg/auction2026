@@ -109,7 +109,7 @@ function render() {
   $("#mgLater").disabled = !it || !(ph === "ready" && !it.top);
   // 미리보기 영상
   const pv = $("#mgPrev"), want = lv.embed || "";
-  if (pv.dataset.src !== want) { pv.dataset.src = want; pv.innerHTML = want ? `<iframe src="${esc(want)}" allow="autoplay; fullscreen; encrypted-media" title="방송 미리보기"></iframe>` : `<div class="off"><b>영상 주소가 없어요</b><span>관리자 화면 ‘라이브 방송’ 탭에서 넣어 주세요.</span></div>`; }
+  if (pv.dataset.src !== want) { pv.dataset.src = want; pv.innerHTML = want ? `<iframe src="${esc(want)}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; fullscreen; encrypted-media" title="방송 미리보기"></iframe>` : `<div class="off"><b>영상 주소가 없어요</b><span>관리자 화면 ‘라이브 방송’ 탭에서 넣어 주세요.</span></div>`; }
   // 가운데 진행판
   const c = $("#mgCenter");
   const cdLeft = ph === "countdown" ? Math.max(0, Math.ceil((lv.cdEnd - t) / 1000)) : 0;
