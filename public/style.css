@@ -685,3 +685,56 @@ table.t th{background:#eef5e4;color:var(--ink)}
 .lvp-msgs{gap:11px}
 .cm{line-height:1.55}
 @media (max-width:860px){.lvp-msgs{gap:9px}}
+
+/* ===== 입찰 안내 눈에 띄게 ===== */
+.notice{background:#fffdf6;border:2.5px solid var(--green);border-left:8px solid var(--red);border-radius:20px;padding:14px 18px 16px}
+.notice .nt-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.notice .nt-h b{font-size:18px;color:var(--green);font-weight:900}
+.nt-ic{width:24px;height:24px;border-radius:50%;background:var(--red);color:#fff;font-weight:900;font-size:15px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.nt-sub{font-size:13px;color:var(--red);font-weight:800}
+.notice .nt-x{margin-left:auto}
+.nt-list{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:7px}
+.nt-list li{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1.5px solid var(--soft-line,#bcd7a8);border-radius:12px;padding:8px 12px;font-size:14.5px;line-height:1.6;color:var(--ink)}
+.nt-n{flex:none;width:22px;height:22px;border-radius:50%;background:var(--green);color:#fff;font-size:12.5px;font-weight:900;display:inline-flex;align-items:center;justify-content:center;margin-top:2px}
+.nt-list b{color:var(--red);font-weight:900;background:linear-gradient(transparent 62%,#ffe7a3 62%)}
+.notice-open{font-weight:800}
+@media (max-width:560px){.notice{padding:12px 12px 14px;border-left-width:6px}.nt-list li{font-size:13.5px;padding:7px 10px}.notice .nt-h b{font-size:16.5px}}
+
+/* ===== 라이브 예고: 작게 (왼쪽 안내 + 오른쪽 사진 카드) ===== */
+.lv-mini{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center;padding:14px 16px}
+.lv-mini h3{margin:8px 0 2px;font-size:17px}
+.lvm-dday{display:inline-block;margin-left:6px;background:var(--gold);color:var(--ink);font-weight:900;font-size:12.5px;border-radius:999px;padding:2px 10px;border:2px solid var(--line);vertical-align:middle}
+.lvm-cd{display:inline-flex;align-items:baseline;gap:3px;margin-top:10px;background:#fffdf8;color:var(--ink);border-radius:12px;padding:5px 12px;border:2px solid var(--line);font-variant-numeric:tabular-nums}
+.lvm-cd .lbl{font-size:12px;font-weight:800;color:var(--muted);margin-right:6px}
+.lvm-cd b{font-size:19px;font-weight:900}
+.lvm-cd span{font-size:12.5px;font-weight:800;color:var(--muted)}
+.lvm-cd b.soon{font-size:15px}
+.lvm-r{display:flex;gap:8px;align-items:stretch}
+.lvm-card{width:132px;background:#fffdf8;color:var(--ink);border:2px solid var(--line);border-radius:14px;padding:5px 5px 6px;display:flex;flex-direction:column;gap:3px;text-align:left;transition:transform .12s}
+.lvm-card:hover{transform:translateY(-2px)}
+.lvm-card .ph{position:relative;display:block;aspect-ratio:4/3;border-radius:9px;overflow:hidden;background:var(--soft)}
+.lvm-card .ci{width:100%;height:100%;object-fit:cover;display:block}
+.lvm-card .ci.noimg{display:flex;align-items:center;justify-content:center;font-size:24px;opacity:.7}
+.lvm-card .tag{position:absolute;left:4px;top:4px;background:var(--ink);color:#fff;font-size:10.5px;font-weight:800;border-radius:999px;padding:0 7px}
+.lvm-card .tag.gray{background:#c9c6b8;color:var(--ink)}
+.lvm-card .nm{font-size:12.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px}
+.lvm-card .pr{font-size:11.5px;font-weight:800;color:var(--green2);padding:0 2px;white-space:nowrap}
+.lvm-all{width:64px;background:rgba(255,255,255,.14);color:#fdf8ec;border:2px dashed rgba(255,255,255,.5);border-radius:14px;font-weight:900;font-size:17px;line-height:1.3}
+.lvm-all small{font-size:11px;font-weight:700}
+.lvm-list{grid-column:1/-1;margin-top:0}
+.lvm-row .sp{color:var(--green2);font-weight:800;font-size:12.5px}
+@media (max-width:760px){
+  .lv-mini{grid-template-columns:1fr;gap:10px}
+  .lvm-r{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .lvm-r:has(.lvm-all){grid-template-columns:repeat(3,minmax(0,1fr)) 46px}
+  .lvm-card{width:auto}
+  .lvm-all{width:auto;font-size:14px}
+}
+.lvm-card .pr i,.lvm-row .sp i{font-style:normal}
+@media (max-width:760px){
+  .lv-mini{padding:12px}
+  .lv-mini h3{font-size:16px;margin-top:6px}
+  .lvm-cd{margin-top:8px;padding:3px 10px}.lvm-cd b{font-size:16px}
+  .lvm-card .pr .pre{display:none}
+  .lvm-card .nm{font-size:12px}.lvm-card .pr{font-size:11.5px}
+}

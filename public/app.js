@@ -255,14 +255,17 @@ function renderNotice() {
   if (el.dataset.text === text + hidden) return;
   el.dataset.text = text + hidden;
   if (hidden) { el.innerHTML = `<button class="notice-open">입찰 안내 보기</button>`; $(".notice-open", el).onclick = () => { try { sessionStorage.removeItem("notice.hide"); } catch (e) {} el.dataset.text = ""; renderNotice(); }; return; }
-  el.innerHTML = `<div class="notice"><div class="nt-h"><b>입찰 안내</b><button class="nt-x" aria-label="접기">접기</button></div><ul></ul></div>`;
-  const ul = $("ul", el);
-  text.split("\n").map((l) => l.trim()).filter(Boolean).forEach((l) => {
+  el.innerHTML = `<div class="notice"><div class="nt-h"><span class="nt-ic">!</span><b>입찰 안내</b><span class="nt-sub">입찰 전에 꼭 확인해 주세요</span><button class="nt-x" aria-label="접기">접기</button></div><ol class="nt-list"></ol></div>`;
+  const ul = $("ol", el);
+  text.split("\n").map((l) => l.trim()).filter(Boolean).forEach((l, i) => {
     const li = document.createElement("li");
+    const num = document.createElement("span"); num.className = "nt-n"; num.textContent = i + 1;
+    const body = document.createElement("div");
+    li.append(num, body);
     // **굵게** 표시만 지원 (나머지는 그대로 글자로)
     l.replace(/^[-•·]\s*/, "").split(/(\*\*[^*]+\*\*)/).forEach((part) => {
-      if (/^\*\*[^*]+\*\*$/.test(part)) { const b = document.createElement("b"); b.textContent = part.slice(2, -2); li.appendChild(b); }
-      else if (part) li.appendChild(document.createTextNode(part));
+      if (/^\*\*[^*]+\*\*$/.test(part)) { const b = document.createElement("b"); b.textContent = part.slice(2, -2); body.appendChild(b); }
+      else if (part) body.appendChild(document.createTextNode(part));
     });
     ul.appendChild(li);
   });
@@ -567,23 +570,31 @@ function renderPromo() {
       <a class="lv-go" href="#live"><b>▶ 라이브 들어가기</b><small>영상 보면서 손들기로 입찰해요</small></a></div>`;
     return;
   }
-  const n = lv.queue.length;
-  el.innerHTML = `<div class="lv-promo">${lv.at && dday(lv.at) ? `<span class="lv-dday">${dday(lv.at)}</span>` : ""}<span class="lv-k"><i></i>라이브 경매 예고</span>
-    <h3>아래 품목들은 라이브로 만나요!</h3><div class="lv-when">${esc(liveWhen(lv.at))} · 사내 방송</div>
-    <div class="lv-cd" id="lvCd"><div><b data-k="d">0</b><span>일</span></div><div><b data-k="h">00</b><span>시간</span></div><div><b data-k="m">00</b><span>분</span></div><div><b data-k="s">00</b><span>초</span></div></div>
-    <div class="lv-cards">${(S.promoOpen ? lv.queue : lv.queue.slice(0, 3)).map((q) => `<button class="lv-card" data-id="${esc(q.id)}">
-      <div class="ph">${thumbTag(q, "ci")}${q.state === "sold" ? `<span class="tag">낙찰</span>` : q.state === "pass" ? `<span class="tag gray">유찰</span>` : ""}</div>
-      <div class="nm">${esc(q.name)}</div><div class="pr"><small>${q.state === "sold" ? "낙찰가" : "시작가"}</small><b>${won(q.state === "sold" ? q.final : Math.max(q.start, q.step))}</b></div></button>`).join("")}</div>
-    <div class="lv-foot"><span>품목을 누르면 사진과 설명을 볼 수 있어요.<br>입찰은 방송 중에만 할 수 있어요.</span>${n > 3 ? `<button class="lv-more" id="lvMore">${S.promoOpen ? "접기 ▴" : `${n - 3}개 더 보기 ▾`}</button>` : ""}</div></div>`;
+  const n = lv.queue.length, show = lv.queue.slice(0, 3);
+  const price = (q) => (q.state === "sold" ? `<i class="pre">낙찰 </i>${won(q.final)}` : q.state === "pass" ? "유찰" : `<i class="pre">시작가 </i>${won(Math.max(q.start, q.step))}`);
+  // 방송은 하루뿐이라 작게: 왼쪽 안내 + 오른쪽 사진 카드 2~3개
+  el.innerHTML = `<div class="lv-promo lv-mini">
+    <div class="lvm-l">
+      <div><span class="lv-k"><i></i>라이브 경매 예고</span>${lv.at && dday(lv.at) ? `<span class="lvm-dday">${dday(lv.at)}</span>` : ""}</div>
+      <h3>라이브 방송으로도 진행합니다!</h3>
+      <div class="lv-when">${esc(liveWhen(lv.at))} · 사내 방송</div>
+      <div class="lvm-cd" id="lvCd"><span class="lbl">방송까지</span><b data-k="d">0</b><span>일</span><b data-k="h">00</b><span>:</span><b data-k="m">00</b><span>:</span><b data-k="s">00</b></div>
+    </div>
+    <div class="lvm-r">${show.map((q) => `<button class="lvm-card" data-id="${esc(q.id)}" title="${esc(q.name)}">
+        <span class="ph">${thumbTag(q, "ci")}${q.state === "sold" ? `<span class="tag">낙찰</span>` : q.state === "pass" ? `<span class="tag gray">유찰</span>` : ""}</span>
+        <span class="nm">${esc(q.name)}</span><span class="pr">${price(q)}</span></button>`).join("")}
+      ${n > 3 ? `<button class="lvm-all" id="lvMore">${S.promoOpen ? "접기<br>▴" : `+${n - 3}<br><small>전체 보기</small>`}</button>` : ""}</div>
+    ${S.promoOpen ? `<div class="lv-list lvm-list">${lv.queue.map((q) => `<button class="lv-row lvm-row" data-id="${esc(q.id)}">${thumbTag(q)}<div class="n">${esc(q.name)}</div><div class="sp">${price(q)}</div></button>`).join("")}</div>` : ""}
+  </div>`;
   if ($("#lvMore")) $("#lvMore").onclick = () => { S.promoOpen = !S.promoOpen; renderPromo(); };
-  $$(".lv-card", el).forEach((b) => (b.onclick = () => (location.hash = "item-" + b.dataset.id)));
+  $$(".lvm-card,.lvm-row", el).forEach((b) => (b.onclick = () => (location.hash = "item-" + b.dataset.id)));
   tickLive();
 }
 function tickLive() {
   const cd = $("#lvCd");
   if (cd && S.live && S.live.at) {
     const l = S.live.at - now();
-    if (l <= 0) cd.outerHTML = `<p style="margin:12px 0;font-weight:800">곧 방송이 시작돼요! 조금만 기다려 주세요.</p>`;
+    if (l <= 0) cd.outerHTML = `<div class="lvm-cd"><b class="soon">곧 방송이 시작돼요!</b></div>`;
     else { const t = splitTime(l); $$("b", cd).forEach((b) => (b.textContent = b.dataset.k === "d" ? t.d : pad(t[b.dataset.k]))); }
   }
   if (route().v === "live" && S.live && S.live.phase === "countdown") updateLive();
