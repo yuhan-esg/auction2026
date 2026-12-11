@@ -76,7 +76,7 @@ test("상세 사진: 추가, 순서 변경, 삭제", async () => {
   assert.equal((await call("POST", "/api/admin/items/" + id + "/photos", { dataUrl: px })).status, 401, "로그인 없이 업로드 불가");
 });
 
-test("입찰 규칙: 최소가, 최고가 중복, 종료 후 차단, 낙찰 + 문자 미리보기", async () => {
+test("입찰 규칙: 최소가, 최고가 중복, 종료 후 차단, 낙찰, 문자 발송 없음", async () => {
   const { admin, login, call, d, ctx } = setup();
   const end = Date.now() + 1500;
   const c = await admin("POST", "/items", { no: 1, name: "스피커", start: 10000, step: 1000, endAt: end });
@@ -108,13 +108,10 @@ test("입찰 규칙: 최소가, 최고가 중복, 종료 후 차단, 낙찰 + �
   assert.equal(ov.items[0].status, "sold");
   assert.equal(ov.items[0].winner.emp, "222222");
   assert.equal(ov.items[0].winner.phone, "010-3333-4444");
-  assert.equal(ov.sms.length, 1);
-  assert.equal(ov.sms[0].status, "preview", "테스트 모드에서는 보내지 않음");
-  assert.equal(ov.sms[0].to_phone, "010-3333-4444");
-  assert.match(ov.sms[0].text, /스피커 물품이 15,000원/);
+  assert.equal(ov.sms.length, 0, "문자 발송 기능 사용 안 함");
   assert.equal(ctx.alarmAt, null, "남은 경매 없으면 알람 해제");
   await d.alarm();
-  assert.equal((await admin("GET", "/overview")).body.sms.length, 1, "알람이 두 번 울려도 문자는 한 번");
+  assert.equal((await admin("GET", "/overview")).body.sms.length, 0);
 });
 
 test("유찰, 재오픈, 동시 입찰 순서", async () => {
@@ -161,18 +158,17 @@ test("관리자: 입찰 취소, CSV, 개인정보 삭제, 문구 미리보기", 
   await admin("POST", "/purge-personal");
   assert.doesNotMatch((await admin("GET", "/export.csv?type=bids")).body, /010-5555/);
   assert.equal((await a("GET", "/api/me")).status, 401, "삭제 후 재로그인 필요");
-  const pv = (await admin("POST", "/sms-preview", { template: "{물품명} {낙찰가}" })).body;
-  assert.equal(pv.text, "예시 물품 50,000원"); assert.equal(pv.type, "SMS");
+  assert.equal((await admin("POST", "/sms-preview", { template: "{물품명} {낙찰가}" })).status, 410, "문자 기능 꺼짐");
 });
 
-test("live 모드라도 솔라피 설정이 없으면 보내지 않고 실패로 기록", async () => {
+test("문자 발송 기능 꺼짐: live 모드여도 아무것도 보내지 않음", async () => {
   const { admin, login, d } = setup({ ...env, SMS_MODE: "live" });
   const id = (await admin("POST", "/items", { no: 1, name: "A", start: 1000, step: 100, endAt: Date.now() + 400 })).body.id;
   const a = await login("600001");
   await a("POST", "/api/bid", { itemId: id, amount: 1000 });
   await sleep(450); await d.alarm();
-  const s = (await admin("GET", "/overview")).body.sms[0];
-  assert.equal(s.status, "failed"); assert.match(s.detail, /SOLAPI_API_KEY/);
+  assert.equal((await admin("GET", "/overview")).body.sms.length, 0);
+  assert.equal((await admin("POST", "/items/" + id + "/notify")).status, 410);
 });
 
 test("샘플 물품: 개수·상태 골라 넣기, 자동 낙찰, 문자는 실제 발송 안 함, 샘플만 삭제", async () => {
@@ -190,12 +186,10 @@ test("샘플 물품: 개수·상태 골라 넣기, 자동 낙찰, 문자는 실�
     const ov = (await admin("GET", "/overview")).body;
     assert.equal(ov.items.filter((i) => i.status === "sold").length, 4, "완료 4개는 낙찰");
     assert.equal(ov.items.filter((i) => i.sample && i.status === "live" && i.bidCount === 0).length, 2, "준비중은 입찰 없음");
-    assert.ok(ov.sms.length === 4 && ov.sms.every((x) => x.status === "preview" && x.mode === "sample"));
+    assert.equal(ov.sms.length, 0);
     assert.equal(fetched, 0, "솔라피 호출 없음");
     const sold = ov.items.find((i) => i.status === "sold");
-    const pv = (await admin("POST", "/sms-preview", { template: "{물품명}/{사번}", itemId: sold.id })).body;
-    assert.equal(pv.text, sold.name + "/" + sold.winner.emp);
-    assert.equal(pv.to.state, "sold");
+    assert.ok(sold);
     const roster = (await admin("GET", "/roster")).body.rows;
     assert.ok(roster.some((x) => x.state === "won") && roster.some((x) => x.state === "leading"));
     assert.match((await admin("GET", "/export.csv?type=roster")).body, /"낙찰완료"/);

@@ -55,11 +55,11 @@ function start() {
 async function load() { A.ov = await api("/api/admin/overview"); document.title = `${A.ov.eventName} · 관리자`; applyFavicon(A.ov.faviconVer && A.ov.hasFavicon ? A.ov.faviconVer : 0); }
 
 /* ---------------- shell ---------------- */
-const TABS = [["items", "물품 관리"], ["live", "라이브 방송"], ["data", "데이터 관리"], ["sms", "문자 발송"], ["log", "작업 기록"], ["etc", "기타"]];
+const TABS = [["items", "물품 관리"], ["live", "라이브 방송"], ["data", "데이터 관리"], ["log", "작업 기록"], ["etc", "기타"]];
 function renderShell() {
   const ov = A.ov;
   $("#app").innerHTML = `<div class="wrap" style="padding-bottom:60px">
-    ${ov.smsMode !== "live" ? `<div class="note" style="margin-top:18px"><b>문자 테스트 모드</b> — 낙찰 문자는 실제로 발송되지 않고 ‘문자 발송’ 탭에 미리보기로만 기록됩니다.</div>` : `<div class="note red" style="margin-top:18px"><b>문자 실제 발송 모드</b> — 경매가 끝나면 낙찰자에게 실제로 문자가 발송됩니다.</div>`}
+
     <div class="stats" id="astats"></div>
     <div class="atabs">${TABS.map(([k, l]) => `<button class="chip ${A.tab === k ? "on" : ""}" data-t="${k}">${l}</button>`).join("")}</div>
     <div id="abody"></div></div>`;
@@ -94,7 +94,7 @@ function buildItems() {
   <div class="panel" style="margin-bottom:16px"><h3 style="margin:0 0 4px">경매 일정</h3>
     <p style="font-size:13px;color:var(--muted);margin:0 0 6px">경매 시작 전까지는 입찰이 막히고 <b>희망가 접수</b>만 받아요.<br>시작 시각을 비워 두면 바로 입찰할 수 있어요.</p>
     <div class="row" style="align-items:flex-end;gap:18px">
-      <div style="flex:1;min-width:260px"><label class="f" for="s_name" style="margin-top:4px">행사 이름 <span style="font-weight:400;color:var(--muted)">(브라우저 탭, 화면 제목, 문자의 {행사명}에 쓰여요)</span></label><input class="t" id="s_name" maxlength="40" value="${esc(A.ov.eventName)}"></div>
+      <div style="flex:1;min-width:260px"><label class="f" for="s_name" style="margin-top:4px">행사 이름 <span style="font-weight:400;color:var(--muted)">(브라우저 탭과 화면 제목에 쓰여요)</span></label><input class="t" id="s_name" maxlength="40" value="${esc(A.ov.eventName)}"></div>
       <div><label class="f">탭 아이콘</label><div class="row"><img id="s_icon" src="${A.ov.hasFavicon ? `/api/favicon?v=${A.ov.faviconVer}` : "/favicon.svg"}" alt="" style="width:36px;height:36px;border-radius:8px;border:1px solid var(--line);background:#fff"><label class="btn ghost sm" style="cursor:pointer">이미지 바꾸기<input type="file" id="s_iconf" accept="image/*" hidden></label>${A.ov.hasFavicon ? `<button class="btn ghost sm" id="s_iconx">기본 아이콘으로</button>` : ""}</div></div>
     </div>
     <div class="formgrid" style="grid-template-columns:1fr 1fr 1fr">
@@ -362,7 +362,7 @@ function buildRoster() {
     <div class="row"><button class="btn ghost sm" id="cpP">낙찰자 번호 복사</button><button class="btn sm" id="dlAll">전체 명단 엑셀(CSV) 받기</button></div>
   </div>
   <div class="tscroll"><table class="t" id="rtable"><thead><tr>
-    <th data-k="i">번호</th><th data-k="emp">사번</th><th data-k="phone">휴대폰 번호</th><th data-k="item">물품명</th><th data-k="state">상태</th><th data-k="amount">낙찰가/현재가</th><th data-k="sms">문자</th>
+    <th data-k="i">번호</th><th data-k="emp">사번</th><th data-k="phone">휴대폰 번호</th><th data-k="item">물품명</th><th data-k="state">상태</th><th data-k="amount">낙찰가/현재가</th>
   </tr></thead><tbody id="rbody"><tr><td colspan="7" style="color:var(--muted)">불러오는 중…</td></tr></tbody></table></div>
   <p style="font-size:12px;color:var(--muted)">열 제목을 누르면 정렬돼요. 한 사람이 여러 물품에 입찰했다면 물품마다 한 줄씩 보여요.</p>`;
   $$("#rtable th[data-k]").forEach((th) => (th.onclick = () => { const k = th.dataset.k; A.rsort = { k, dir: A.rsort.k === k ? -A.rsort.dir : 1 }; drawRoster(); }));
@@ -401,14 +401,8 @@ function drawRoster() {
     <td class="num">${r.i}</td><td class="num">${esc(r.emp)}</td><td class="num">${esc(r.phone || "-")}</td>
     <td>${r.item ? esc(r.item.name) : `<span style="color:var(--muted)">-</span>`}</td>
     <td><span class="st st-${RS[r.state][1]}">${RS[r.state][0]}</span></td>
-    <td class="num">${r.amount != null ? won(r.amount) : "-"}</td>
-    <td>${r.state === "won" ? `<span class="pill ${SMSL[r.sms][1]}">${SMSL[r.sms][0]}</span> <button class="btn ghost sm" data-n="${esc(r.item.id)}">${A.ov.smsMode === "live" ? "다시 보내기" : "기록 남기기"}</button>` : "-"}</td></tr>`).join("")
-    || `<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:18px">해당하는 사람이 없어요.</td></tr>`;
-  $$("#rbody [data-n]").forEach((b) => (b.onclick = async () => {
-    const it = A.ov.items.find((x) => x.id === b.dataset.n), live = A.ov.smsMode === "live";
-    if (!(await modal({ title: live ? "문자 다시 보내기" : "문자 기록 남기기", body: `${it.name}\n낙찰자 ${it.winner.emp} (${it.winner.phone})${live ? "\n\n실제로 문자가 발송됩니다." : "\n\n테스트 모드라 실제로 보내지 않고 기록만 남깁니다."}`, ok: live ? "보내기" : "기록 남기기" }))) return;
-    try { await api(`/api/admin/items/${it.id}/notify`, { method: "POST" }); await load(); loadRoster(); toast(live ? "발송 요청했습니다" : "기록을 남겼습니다"); } catch (e) { toast(e.message); }
-  }));
+    <td class="num">${r.amount != null ? won(r.amount) : "-"}</td></tr>`).join("")
+    || `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px">해당하는 사람이 없어요.</td></tr>`;
 }
 
 /* ---------------- sms ---------------- */
@@ -506,7 +500,7 @@ function buildEtc() {
   const hasSample = A.ov.items.some((i) => i.sample);
   $("#abody").innerHTML = `
   <div class="panel"><h3 style="margin:0 0 6px">샘플 물품 (미리보기용)</h3>
-    <p style="font-size:14px;color:#3a433d;margin:0 0 12px">화면 확인용 <b>[샘플]</b> 물품을 원하는 개수와 상태로 넣어요.<br>샘플 물품은 실제 발송 모드에서도 <b>문자가 나가지 않습니다</b>.</p>
+    <p style="font-size:14px;color:#3a433d;margin:0 0 12px">화면 확인용 <b>[샘플]</b> 물품을 원하는 개수와 상태로 넣어요.</p>
     <div class="row">
       <select class="t" id="smpN" style="width:auto">${[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map((n) => `<option value="${n}" ${n === 6 ? "selected" : ""}>${n}개</option>`).join("")}</select>
       <select class="t" id="smpS" style="width:auto">
@@ -522,7 +516,7 @@ function buildEtc() {
     <p style="font-size:14px;color:#3a433d;margin:0 0 12px">낙찰 안내가 끝나면 수집한 휴대폰 번호를 모두 지워 주세요.<br>사번과 입찰 기록, 낙찰 결과는 남고 <b>번호만</b> 지워집니다.<br>참여자는 다시 로그인해야 합니다.</p>
     <button class="btn red sm" id="purge">휴대폰 번호 전체 삭제</button></div>
   <div class="panel" style="margin-top:16px"><h3 style="margin:0 0 6px">전체 초기화</h3>
-    <p style="font-size:14px;color:#3a433d;margin:0 0 12px">물품, 사진, 입찰, 문자 기록을 모두 지웁니다.<br>테스트를 마치고 실제 행사를 시작하기 전에 사용하세요.</p>
+    <p style="font-size:14px;color:#3a433d;margin:0 0 12px">물품, 사진, 입찰 기록을 모두 지웁니다.<br>테스트를 마치고 실제 행사를 시작하기 전에 사용하세요.</p>
     <button class="btn red sm" id="reset">전체 초기화</button></div>`;
   const NAMES = { bids: "입찰기록", wishes: "희망가", winners: "물품별낙찰결과" };
   $$("[data-dl]").forEach((b) => (b.onclick = async () => {
@@ -548,7 +542,7 @@ function buildEtc() {
     $("#seed").disabled = false;
   };
   $("#unseed").onclick = async () => {
-    if (!(await modal({ title: "샘플 물품 삭제", body: "[샘플] 물품과 그 입찰·사진·문자 기록만 지웁니다.\n직접 등록한 물품은 그대로 남아요.", ok: "삭제", danger: true }))) return;
+    if (!(await modal({ title: "샘플 물품 삭제", body: "[샘플] 물품과 그 입찰·사진 기록만 지웁니다.\n직접 등록한 물품은 그대로 남아요.", ok: "삭제", danger: true }))) return;
     try { const r = await api("/api/admin/samples", { method: "DELETE" }); toast(`샘플 ${r.deleted}개를 삭제했습니다`); await load(); refresh(); $("#unseed").disabled = true; } catch (e) { toast(e.message); }
   };
   $("#purge").onclick = async () => {

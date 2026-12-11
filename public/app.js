@@ -157,7 +157,7 @@ function renderLogin(app) {
     <input class="t" id="emp" inputmode="numeric" maxlength="6" placeholder="예) 123456" autocomplete="off">
     <label class="f" for="ph">휴대폰 번호</label>
     <input class="t" id="ph" inputmode="tel" maxlength="13" placeholder="010-0000-0000" autocomplete="tel">
-    <label class="agree"><input type="checkbox" id="ag"><span>낙찰 안내 문자 발송을 위해 사번과 휴대폰 번호를 수집하며, 경매 종료 후 안내가 끝나면 삭제합니다.<br>번호는 경매 담당자만 볼 수 있습니다.</span></label>
+    <label class="agree"><input type="checkbox" id="ag"><span>낙찰자 확인과 수령 안내 연락을 위해 사번과 휴대폰 번호를 수집하며, 경매 종료 후 안내가 끝나면 삭제합니다.<br>번호는 경매 담당자만 볼 수 있습니다.</span></label>
     <button class="btn" style="width:100%" id="lgo">입장하기</button>
     <div class="msg err" id="lmsg"></div>
   </form></div>`;
@@ -170,7 +170,7 @@ function renderLogin(app) {
     if (!/^\d{6}$/.test(e6)) { msg.textContent = "사번 6자리를 정확히 입력해 주세요."; emp.focus(); return; }
     if (!/^01[016789]\d{7,8}$/.test(p)) { msg.textContent = "휴대폰 번호를 정확히 입력해 주세요."; ph.focus(); return; }
     if (!$("#ag").checked) { msg.textContent = "개인정보 수집에 동의해 주세요."; return; }
-    const ok = await modal({ title: "입력하신 정보가 맞나요?", body: `사번  ${e6}\n휴대폰  ${p.replace(/(\d{3})(\d{3,4})(\d{4})/, "$1-$2-$3")}\n\n낙찰되면 이 번호로 안내 문자를 보내 드려요.\n번호가 틀리면 낙찰 안내를 받을 수 없어요.`, ok: "맞아요, 입장할게요", cancel: "다시 입력" });
+    const ok = await modal({ title: "입력하신 정보가 맞나요?", body: `사번  ${e6}\n휴대폰  ${p.replace(/(\d{3})(\d{3,4})(\d{4})/, "$1-$2-$3")}\n\n낙찰되면 담당자가 이 번호로 연락드려요.\n번호가 틀리면 낙찰 안내를 받을 수 없어요.`, ok: "맞아요, 입장할게요", cancel: "다시 입력" });
     if (!ok) { ph.focus(); return; }
     $("#lgo").disabled = true;
     try {
@@ -194,7 +194,7 @@ function renderList(app) {
   if (app.dataset.view !== "list") {
     app.dataset.view = "list";
     app.innerHTML = `<div class="wrap"><section class="hero"><h1>마음을 나누는 <em>연말 경매</em></h1><p>임직원이 기부한 물품을 경매로 나눕니다. 수익금은 전액 기부됩니다.</p>
-      <div id="sched"></div><div id="livePromo"></div><div id="notice"></div><div class="stats" id="stats"></div><div class="filters" id="filters"></div></section><div class="grid" id="grid"></div></div>`;
+      <div id="sched"></div><div id="livePromo"></div><div id="notice"></div><div class="filters" id="filters"></div></section><div class="grid" id="grid"></div></div>`;
   }
   const rows = S.items.filter((it) => !it.live).map((it) => [it, st(it)]); // 라이브 품목은 예고 카드에서만
   $("#sched").innerHTML = schedBanner();
@@ -204,7 +204,7 @@ function renderList(app) {
   const total = S.items.reduce((a, it) => a + (it.top ? it.top.amount : 0), 0);
   const bids = rows.reduce((a, [it]) => a + it.bidCount, 0);
   const myTop = rows.filter(([, s]) => s.mineTop).length;
-  $("#stats").innerHTML = `<div class="stat"><b>${rows.length}</b><span>전체 물품</span></div>${started() ? `<div class="stat"><b>${live}</b><span>진행중</span></div>` : `<div class="stat"><b>${rows.filter(([, s]) => s.myWish).length}</b><span>내가 희망가 남긴 물품</span></div>`}${S.me?.isAdmin ? `<div class="stat"><b>${bids}</b><span>총 입찰</span></div>` : ""}<div class="stat"><b>${total.toLocaleString("ko-KR")}</b><span>현재 모금액(원)</span></div>${myTop ? `<div class="stat hl"><b>${myTop}</b><span>내가 최고가인 물품</span></div>` : ""}`;
+  if ($("#stats")) $("#stats").innerHTML = `<div class="stat"><b>${rows.length}</b><span>전체 물품</span></div>${started() ? `<div class="stat"><b>${live}</b><span>진행중</span></div>` : `<div class="stat"><b>${rows.filter(([, s]) => s.myWish).length}</b><span>내가 희망가 남긴 물품</span></div>`}${S.me?.isAdmin ? `<div class="stat"><b>${bids}</b><span>총 입찰</span></div>` : ""}<div class="stat"><b>${total.toLocaleString("ko-KR")}</b><span>현재 모금액(원)</span></div>${myTop ? `<div class="stat hl"><b>${myTop}</b><span>내가 최고가인 물품</span></div>` : ""}`;
   const F = started() ? [["all", "전체"], ["live", "진행중"], ["mine", "내 입찰"], ["done", "종료"]] : [["all", "전체"], ["mine", "내 희망가"]];
   $("#filters").innerHTML = F.map(([k, l]) => `<button class="chip ${S.filter === k ? "on" : ""}" data-f="${k}">${l}</button>`).join("");
   $$("#filters button").forEach((b) => (b.onclick = () => { S.filter = b.dataset.f; renderList(app); }));
@@ -394,7 +394,7 @@ function renderItem(app, id) {
       area.innerHTML = !s.sold
         ? `<div class="closedbox none"><b>경매 종료 · 유찰</b><div style="font-size:13px;margin-top:4px;opacity:.85">입찰자가 없어 유찰되었습니다.</div></div>`
         : s.mineTop
-          ? `<div class="closedbox win"><b>♥ 축하합니다! 낙찰되셨습니다.</b><div style="font-size:13px;margin-top:4px">낙찰가 ${won(it.top.amount)} · 입력하신 휴대폰 번호로 수령 안내 문자를 드립니다.</div></div>`
+          ? `<div class="closedbox win"><b>♥ 축하합니다! 낙찰되셨습니다.</b><div style="font-size:13px;margin-top:4px">낙찰가 ${won(it.top.amount)} · 수령 방법은 담당자가 따로 안내해 드립니다.</div></div>`
           : `<div class="closedbox"><b>경매 종료 · 낙찰완료</b><div style="font-size:13px;margin-top:4px;opacity:.85">낙찰자 ${esc(it.top.emp)} · ${won(it.top.amount)}<br>더 이상 입찰할 수 없습니다.</div></div>`;
     }
     return;
@@ -680,7 +680,7 @@ function updateLive() {
   else if (!it) { label = "다음 물품을 기다려 주세요"; sub = "매니저가 곧 소개해요"; }
   else if (lv.phase === "ready") { label = `✋ ${won(it.ask)}에 손들기`; sub = "곧 입찰이 시작돼요"; }
   else if (lv.phase === "paused") { label = "잠시 멈췄어요"; sub = "매니저 안내를 기다려 주세요"; }
-  else if (lv.phase === "closed") { mine = mineTop; label = it.state === "sold" ? (mineTop ? "♥ 축하해요! 낙찰됐어요" : "♥ 낙찰됐어요") : "유찰됐어요"; sub = mineTop ? "입력하신 번호로 안내 문자를 드려요" : "다음 물품을 기다려 주세요"; }
+  else if (lv.phase === "closed") { mine = mineTop; label = it.state === "sold" ? (mineTop ? "♥ 축하해요! 낙찰됐어요" : "♥ 낙찰됐어요") : "유찰됐어요"; sub = mineTop ? "수령 방법은 담당자가 따로 안내해 드려요" : "다음 물품을 기다려 주세요"; }
   else if (mineTop) { mine = true; label = "♥ 지금 내가 최고가예요"; sub = "다른 분이 손들면 다시 손들 수 있어요"; }
   else { ok = true; label = `✋ ${won(it.ask)}에 손들기`; sub = lv.phase === "countdown" ? `마감까지 ${Math.max(0, Math.ceil((lv.cdEnd - t) / 1000))}초 · 누르면 바로 입찰돼요` : "누르면 바로 입찰돼요"; }
   h.innerHTML = `${esc(label)}<small>${esc(sub)}</small>`;

@@ -269,7 +269,9 @@ export class Auction extends DurableObject {
     this.broadcast({ change: { type: "closed", itemIds: due.map((d) => d.id) } });
     for (const { it, top } of toNotify) await this.notifyWinner(it, top, "auto");
   }
+  // 문자 발송 기능은 쓰지 않기로 함 (낙찰 안내는 담당자가 따로 연락)
   async notifyWinner(it, top, kind) {
+    return;
     const text = renderTemplate(this.template(), { event: this.eventName(), no: it.no, name: it.name, amount: top.amount, emp: top.emp });
     const to = top.phone || "";
     if (!to) {
@@ -1020,6 +1022,7 @@ export class Auction extends DurableObject {
         }
         return json({ ok: true, template: this.template() });
       }
+      if ((p === "/sms-preview" || /^\/items\/[\w-]+\/notify$/.test(p)) && m === "POST") return err(410, "문자 발송 기능은 사용하지 않아요.");
       if (p === "/sms-preview" && m === "POST") {
         const b = await body();
         const tpl = typeof b.template === "string" && b.template.trim() ? b.template : this.template();
@@ -1157,8 +1160,8 @@ export class Auction extends DurableObject {
     if (type === "roster") {
       const L = { won: "낙찰완료", leading: "진행중 · 최고가", outbid: "진행중 · 추월됨", lost: "미낙찰", none: "입찰 없음" };
       const SM = { preview: "미리보기", sent: "발송완료", failed: "실패", none: "기록 없음" };
-      rows = [["번호", "사번", "휴대폰", "물품명", "상태", "낙찰가/현재가", "내 최고 입찰가", "문자"]];
-      this.roster().forEach((r, i) => rows.push([i + 1, r.emp, r.phone, r.item ? r.item.name : "", L[r.state], r.amount ?? "", r.mine ?? "", r.sms ? SM[r.sms] : ""]));
+      rows = [["번호", "사번", "휴대폰", "물품명", "상태", "낙찰가/현재가", "내 최고 입찰가"]];
+      this.roster().forEach((r, i) => rows.push([i + 1, r.emp, r.phone, r.item ? r.item.name : "", L[r.state], r.amount ?? "", r.mine ?? ""]));
     } else if (type === "wishes") {
       rows = [["번호", "물품명", "사번", "희망가", "등록시각(KST)"]];
       for (const r of this.all(`SELECT i.no,i.name,w.emp,w.amount,w.at FROM wishes w JOIN items i ON i.id=w.item_id ORDER BY i.no, w.amount DESC`))

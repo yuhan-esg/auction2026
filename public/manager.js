@@ -144,7 +144,7 @@ function render() {
     <h4 style="margin:18px 0 0">호가 단위 <span>지금 ${won(step)} · 바꾸면 채팅에 자동 안내</span></h4>
     <div class="mg-step">${[1000, 5000, 10000, 20000, 50000].map((v) => `<button class="chip ${v === step ? "on" : ""}" data-st="${v}">${v >= 10000 ? v / 10000 + "만" : v / 1000 + "천"}</button>`).join("")}<input id="stIn" inputmode="numeric" placeholder="직접 입력"><button class="mg-sb" id="stGo">적용</button></div>
     <div class="row" style="margin-top:16px;gap:6px"><button class="mg-sb" id="cPass" ${ph !== "closed" && !it.top ? "" : "disabled"}>✖ 유찰 처리</button><button class="mg-sb" id="cUndo" ${ph !== "closed" && it.top ? "" : "disabled"}>↶ 마지막 입찰 취소</button><button class="mg-sb" id="cPause" ${ph === "open" || ph === "countdown" ? "" : "disabled"}>⏸ 입찰 잠시 멈춤</button></div>
-    <div class="mg-hint">· 마지막 입찰 취소는 잘못 누른 분이 있을 때만 써 주세요. 작업 기록에 남아요.<br>· 이 화면은 방송 영상보다 빨라요. 최고가와 채팅은 이 화면을 기준으로 진행하세요.<br>· 마감되면 낙찰자에게 문자가 자동으로 나가요. (문자 설정에 따라)</div>`
+    <div class="mg-hint">· 마지막 입찰 취소는 잘못 누른 분이 있을 때만 써 주세요. 작업 기록에 남아요.<br>· 이 화면은 방송 영상보다 빨라요. 최고가와 채팅은 이 화면을 기준으로 진행하세요.</div>`
     : `<div class="center" style="padding:40px 0;line-height:1.9"><b style="font-size:18px">${lv.queue.length ? "진행할 품목을 골라 주세요" : "라이브 품목이 없어요"}</b><br>${lv.on ? "" : "방송을 시작한 뒤 첫 품목을 소개하면 돼요.<br>"}
       ${lv.next ? `<button class="mg-cb mg-c3" id="cNext" style="margin-top:14px;padding:14px 28px" ${M.busy ? "disabled" : ""}>첫 품목 소개하기 ▶<small>${esc(lv.next.name)}</small></button>` : ""}</div>`;
   const on = (id, fn) => { const b = $("#" + id); if (b) b.onclick = fn; };
