@@ -438,3 +438,19 @@ test("같은 회사 인터넷 주소에서 많은 사람이 한꺼번에 로그�
   for (let i = 0; i < 25; i++) if ((await call("POST", "/api/login", { emp: "123456", phone: "01012345678", agree: true })).status === 429) blocked = true;
   assert.ok(blocked);
 });
+
+test("물품 순서 바꾸기: 목록 순서와 라이브 진행 순서가 함께 바뀜", async () => {
+  const { call, admin } = setup();
+  const mk = async (no, name, live) => (await admin("POST", "/items", { no, name, start: 0, step: 1000, live, endAt: Date.now() + 60000 })).body.id;
+  const a = await mk(1, "웹A", false), b = await mk(2, "라이브B", true), c = await mk(3, "웹C", false), d = await mk(4, "라이브D", true);
+  assert.equal((await admin("POST", "/order", { ids: [a, b] })).status, 409, "일부만 보내면 거절");
+  assert.equal((await admin("POST", "/order", { ids: [d, c, b, a] })).status, 200);
+  let st = (await call("GET", "/api/state")).body;
+  assert.deepEqual(st.items.map((x) => x.name), ["라이브D", "웹C", "라이브B", "웹A"]);
+  assert.deepEqual(st.live.queue.map((x) => x.name), ["라이브D", "라이브B"]);
+  // 라이브 탭에서 순서를 바꾸면 전체 목록에서도 그 자리끼리 바뀜
+  await admin("POST", "/live", { a: "order", ids: [b, d] });
+  st = (await call("GET", "/api/state")).body;
+  assert.deepEqual(st.live.queue.map((x) => x.name), ["라이브B", "라이브D"]);
+  assert.deepEqual(st.items.map((x) => x.name), ["라이브B", "웹C", "라이브D", "웹A"]);
+});

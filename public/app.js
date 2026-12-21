@@ -185,7 +185,7 @@ function renderLogin(app) {
 function badge(it, s) {
   if (s.closed) return s.sold ? `<span class="badge b-done">낙찰완료</span>` : `<span class="badge b-none">유찰</span>`;
   if (it.live && !s.pre) return `<span class="badge b-soon">라이브</span>`;
-  if (s.pre) return wishOpen() ? `<span class="badge b-wish">희망가 접수중</span>` : `<span class="badge b-none">경매 전</span>`;
+  if (s.pre) return (wishOpen() ? `<span class="badge b-wish">희망가 접수중</span>` : `<span class="badge b-none">경매 전</span>`) + (it.live ? `<span class="badge b-soon" style="left:10px;right:auto">라이브</span>` : "");
   if (it.extended) return `<span class="badge b-soon">🔥 연장전</span>`;
   if (s.left < 3600e3) return `<span class="badge b-soon">마감임박</span>`;
   return `<span class="badge b-live">진행중</span>`;
@@ -196,7 +196,8 @@ function renderList(app) {
     app.innerHTML = `<div class="wrap"><section class="hero"><h1>마음을 나누는 <em>연말 경매</em></h1><p>임직원이 기부한 물품을 경매로 나눕니다. 수익금은 전액 기부됩니다.</p>
       <div id="sched"></div><div id="livePromo"></div><div id="notice"></div><div class="filters" id="filters"></div></section><div class="grid" id="grid"></div></div>`;
   }
-  const rows = S.items.filter((it) => !it.live).map((it) => [it, st(it)]); // 라이브 품목은 예고 카드에서만
+  // 라이브 품목: 경매 시작 전(희망가 받는 동안)에는 목록에도 보여서 가격 제안을 받고, 시작 후에는 예고 카드에서만
+  const rows = S.items.map((it) => [it, st(it)]).filter(([it, s]) => !it.live || s.pre);
   $("#sched").innerHTML = schedBanner();
   renderPromo();
   renderNotice();

@@ -114,7 +114,7 @@ function buildItems() {
       <input type="hidden" id="f_no">
       <div class="full"><label class="f" for="f_name">물품명</label><input class="t" id="f_name" maxlength="100">
         <label class="livechk"><input type="checkbox" id="f_live"><div><b>라이브 방송 경매 품목</b><span>체크하면 웹 목록에 나오지 않고, 방송에서 매니저가 진행해요.<br>종료 시각 대신 호가 단위만 정하면 돼요.</span></div></label></div>
-      <div><label class="f" for="f_start">시작가 (원) <span style="font-weight:400;color:var(--muted)">0 = 추후 공개</span></label><input class="t" id="f_start" inputmode="numeric"></div>
+      <div id="f_startbox"><label class="f" for="f_start">시작가 (원) <span style="font-weight:400;color:var(--muted)">0 = 추후 공개</span></label><input class="t" id="f_start" inputmode="numeric"></div>
       <div id="f_stepbox" class="hidden"><label class="f" for="f_step">호가 단위 (원) <span style="font-weight:400;color:var(--muted)">한 번 손들 때 오르는 금액 · 방송 중에도 바꿀 수 있어요</span></label><input class="t" id="f_step" inputmode="numeric">
         <div class="row" style="margin-top:6px">${[1000, 5000, 10000, 20000, 50000].map((v) => `<button type="button" class="chip" data-step="${v}">${raiseLabel(v).replace("+", "")}</button>`).join("")}</div></div>
       <div id="f_rbox"><label class="f" for="f_r0">입찰 버튼 금액 4개 (원) <span style="font-weight:400;color:var(--muted)">누르면 현재가에 이만큼 더해서 바로 입찰</span></label>
@@ -131,7 +131,7 @@ function buildItems() {
   <div class="panel" style="margin-top:16px">
     <div class="row" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">등록된 물품</h3>
       <div class="row"><input class="t" type="datetime-local" id="bulkEnd" style="width:auto;padding:6px 9px;font-size:13px"><button class="btn ghost sm" id="bulkBtn">전체 종료 시각 일괄 변경</button></div></div>
-    <div class="tscroll"><table class="t"><thead><tr><th>No.</th><th>사진</th><th>물품명</th><th>희망가</th><th>시작가</th><th>현재가</th><th>입찰</th><th>종료</th><th>상태</th><th></th></tr></thead><tbody id="itbody"></tbody></table></div>
+    <div class="tscroll"><table class="t"><thead><tr><th>순서</th><th>사진</th><th>물품명</th><th>희망가</th><th>시작가</th><th>현재가</th><th>입찰</th><th>종료</th><th>상태</th><th></th></tr></thead><tbody id="itbody"></tbody></table></div>
   </div>`);
   $("#s_iconf").addEventListener("change", async (e) => {
     const f = e.target.files[0]; if (!f) return;
@@ -230,7 +230,7 @@ function resetForm() {
   A.form = { id: null, img: null, imgChanged: false, photos: [], removed: [], photosChanged: false };
   renderPlist();
   $("#ifm").reset(); $("#ftitle").textContent = "물품 등록"; $("#f_save").textContent = "등록하기"; $("#f_cancel").classList.add("hidden"); showPrev(null);
-  $("#f_no").value = nextNo(); $("#f_start").value = "10,000"; setRaises([1000, 3000, 5000, 10000]); $("#f_end").value = toLocalInput(defaultEnd()); setMsg("");
+  $("#f_no").value = nextNo(); $("#f_start").value = "0"; $("#f_startbox").classList.add("hidden"); setRaises([1000, 3000, 5000, 10000]); $("#f_end").value = toLocalInput(defaultEnd()); setMsg("");
   $("#f_live").checked = false; $("#f_step").value = "5,000"; toggleLiveForm();
 }
 async function editItem(id) {
@@ -241,7 +241,7 @@ async function editItem(id) {
     if (A.form.id !== id) return;
     A.form.photos = (d.photos || []).map((pid) => ({ id: pid, src: "/api/photo/" + pid })); renderPlist();
   }).catch(() => {});
-  $("#f_no").value = it.no; $("#f_name").value = it.name; $("#f_start").value = Number(it.start).toLocaleString("ko-KR"); setRaises(it.raises);
+  $("#f_no").value = it.no; $("#f_name").value = it.name; $("#f_start").value = Number(it.start).toLocaleString("ko-KR"); $("#f_startbox").classList.remove("hidden"); setRaises(it.raises);
   $("#f_live").checked = !!it.live; $("#f_step").value = Number(it.step).toLocaleString("ko-KR"); toggleLiveForm();
   $("#f_end").value = toLocalInput(it.live ? defaultEnd() : it.endAt); $("#f_donor").value = it.donor || ""; $("#f_desc").value = it.description || ""; showPrev(A.form.img);
   $("#ftitle").textContent = "물품 수정"; $("#f_save").textContent = "저장하기"; $("#f_cancel").classList.remove("hidden"); setMsg("");
@@ -252,6 +252,8 @@ async function saveItem(e) {
   const n = (id) => Number(digits($("#" + id).value));
   const data = { no: n("f_no"), name: $("#f_name").value.trim(), start: n("f_start"), raises: [0, 1, 2, 3].map((i) => n("f_r" + i)), endAt: new Date($("#f_end").value).getTime(), donor: $("#f_donor").value.trim(), description: $("#f_desc").value.trim() };
   if (!data.no) data.no = nextNo(); // 번호는 화면에 보이지 않고 등록 순서대로 자동으로 붙음
+  if (A.form.id) delete data.no; // 수정할 때는 순서를 건드리지 않음 (순서는 표의 ▲▼로)
+  else data.start = 0; // 새로 등록할 때 시작가는 0원(희망가를 받아 나중에 정함)
   if (!data.name) return setMsg("물품명을 입력해 주세요.", true);
   data.live = $("#f_live").checked;
   if (data.live) {
@@ -299,8 +301,8 @@ function refreshItems() {
   const tb = $("#itbody"); if (!tb) return;
   const its = A.ov.items;
   if (!its.length) { tb.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:20px">등록된 물품이 없습니다. 위에서 물품을 등록해 주세요.</td></tr>`; return; }
-  tb.innerHTML = its.map((it) => `<tr>
-    <td class="num"><b>${esc(it.no)}</b></td>
+  tb.innerHTML = its.map((it, i) => `<tr>
+    <td style="white-space:nowrap"><button class="btn ghost sm" data-mu="${i}" ${i ? "" : "disabled"} aria-label="위로">▲</button> <button class="btn ghost sm" data-md="${i}" ${i < its.length - 1 ? "" : "disabled"} aria-label="아래로">▼</button></td>
     <td>${imgUrl(it) ? `<img src="${imgUrl(it)}" alt="" style="width:48px;height:36px;object-fit:cover;border-radius:5px;display:block">` : "-"}</td>
     <td>${esc(it.name)}</td>
     <td class="num">${it.wish.count ? `<button class="btn ghost sm" data-w="${esc(it.id)}" title="중앙값 ${won(it.wish.median)} · 최저 ${won(it.wish.min)} · 최고 ${won(it.wish.max)}">${it.wish.count}명 · 평균 ${won(it.wish.avg)}</button>` : `<span style="color:var(--muted)">-</span>`}</td>
@@ -308,6 +310,13 @@ function refreshItems() {
     <td class="num">${it.bidCount}</td><td class="num">${it.live ? `<span class="st st-won">라이브</span>` : fmtDT(it.endAt)}</td><td>${statusText(it)}</td>
     <td style="white-space:nowrap"><button class="btn ghost sm" data-b="${esc(it.id)}">입찰내역</button> <button class="btn ghost sm" data-e="${esc(it.id)}">수정</button> <button class="btn ghost sm" data-d="${esc(it.id)}" style="color:var(--red)">삭제</button></td></tr>`).join("");
   $$("[data-e]", tb).forEach((b) => (b.onclick = () => editItem(b.dataset.e)));
+  // 순서 바꾸기: 이 순서가 참여자 목록 순서와 라이브 진행 순서가 돼요
+  const move = async (i, d) => {
+    const ids = its.map((x) => x.id); [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
+    try { await api("/api/admin/order", { method: "POST", body: JSON.stringify({ ids }) }); await load(); refresh(); } catch (e) { toast(e.message); await load(); refresh(); }
+  };
+  $$("[data-mu]", tb).forEach((b) => (b.onclick = () => move(+b.dataset.mu, -1)));
+  $$("[data-md]", tb).forEach((b) => (b.onclick = () => move(+b.dataset.md, 1)));
   $$("[data-b]", tb).forEach((b) => (b.onclick = () => showBids(b.dataset.b)));
   $$("[data-w]", tb).forEach((b) => (b.onclick = () => showWishes(b.dataset.w)));
   $$("[data-d]", tb).forEach((b) => (b.onclick = async () => {

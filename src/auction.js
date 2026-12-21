@@ -665,7 +665,9 @@ export class Auction extends DurableObject {
     }
     if (a === "order") {
       const ids = Array.isArray(b.ids) ? b.ids.map(String) : [];
-      ids.forEach((id, i) => this.run(`UPDATE items SET live_ord=? WHERE id=? AND is_live=1`, i + 1, id));
+      // 라이브 순서를 바꾸면 전체 목록 순서(no)도 같은 자리끼리 맞바꿔서 두 순서를 맞춤
+      const nos = ids.map((id) => this.first(`SELECT no FROM items WHERE id=? AND is_live=1`, id)).filter(Boolean).map((r) => r.no).sort((a, b) => a - b);
+      ids.forEach((id, i) => this.run(`UPDATE items SET live_ord=?, no=COALESCE(?, no) WHERE id=? AND is_live=1`, i + 1, nos[i] ?? null, id));
       this.broadcast(); return done();
     }
     if (a === "onair") {
@@ -848,6 +850,20 @@ export class Auction extends DurableObject {
     let mm;
     try {
       if (p === "/overview" && m === "GET") return json(this.adminOverview());
+      if (p === "/order" && m === "POST") { // 물품 순서 바꾸기 (목록 순서 = 라이브 진행 순서)
+        const ids = (await body()).ids;
+        const all = this.items();
+        if (!Array.isArray(ids) || ids.length !== all.length || new Set(ids).size !== all.length || !ids.every((id) => all.some((x) => x.id === id)))
+          return err(409, "물품 목록이 바뀌었어요. 새로고침 후 다시 해 주세요.");
+        let lo = 0;
+        ids.forEach((id, i) => {
+          this.run(`UPDATE items SET no=? WHERE id=?`, i + 1, id);
+          if (all.find((x) => x.id === id).is_live) this.run(`UPDATE items SET live_ord=? WHERE id=?`, ++lo, id);
+        });
+        this.audit(sess, "물품 순서 변경", null);
+        this.broadcast(); this.sendLive();
+        return json({ ok: true });
+      }
       if (p === "/live" && m === "GET") return json({ live: this.liveState(true), msgs: this.chatRecent(true) });
       if (p === "/live" && m === "POST") return this.liveAdmin(await body(), sess);
 
