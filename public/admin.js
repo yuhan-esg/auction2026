@@ -230,7 +230,7 @@ function resetForm() {
   A.form = { id: null, img: null, imgChanged: false, photos: [], removed: [], photosChanged: false };
   renderPlist();
   $("#ifm").reset(); $("#ftitle").textContent = "물품 등록"; $("#f_save").textContent = "등록하기"; $("#f_cancel").classList.add("hidden"); showPrev(null);
-  $("#f_no").value = nextNo(); $("#f_start").value = "0"; $("#f_startbox").classList.add("hidden"); setRaises([1000, 3000, 5000, 10000]); $("#f_end").value = toLocalInput(defaultEnd()); setMsg("");
+  $("#f_no").value = nextNo(); $("#f_start").value = "0"; setRaises([1000, 3000, 5000, 10000]); $("#f_end").value = toLocalInput(defaultEnd()); setMsg("");
   $("#f_live").checked = false; $("#f_step").value = "5,000"; toggleLiveForm();
 }
 async function editItem(id) {
@@ -241,7 +241,7 @@ async function editItem(id) {
     if (A.form.id !== id) return;
     A.form.photos = (d.photos || []).map((pid) => ({ id: pid, src: "/api/photo/" + pid })); renderPlist();
   }).catch(() => {});
-  $("#f_no").value = it.no; $("#f_name").value = it.name; $("#f_start").value = Number(it.start).toLocaleString("ko-KR"); $("#f_startbox").classList.remove("hidden"); setRaises(it.raises);
+  $("#f_no").value = it.no; $("#f_name").value = it.name; $("#f_start").value = Number(it.start).toLocaleString("ko-KR"); setRaises(it.raises);
   $("#f_live").checked = !!it.live; $("#f_step").value = Number(it.step).toLocaleString("ko-KR"); toggleLiveForm();
   $("#f_end").value = toLocalInput(it.live ? defaultEnd() : it.endAt); $("#f_donor").value = it.donor || ""; $("#f_desc").value = it.description || ""; showPrev(A.form.img);
   $("#ftitle").textContent = "물품 수정"; $("#f_save").textContent = "저장하기"; $("#f_cancel").classList.remove("hidden"); setMsg("");
@@ -253,7 +253,6 @@ async function saveItem(e) {
   const data = { no: n("f_no"), name: $("#f_name").value.trim(), start: n("f_start"), raises: [0, 1, 2, 3].map((i) => n("f_r" + i)), endAt: new Date($("#f_end").value).getTime(), donor: $("#f_donor").value.trim(), description: $("#f_desc").value.trim() };
   if (!data.no) data.no = nextNo(); // 번호는 화면에 보이지 않고 등록 순서대로 자동으로 붙음
   if (A.form.id) delete data.no; // 수정할 때는 순서를 건드리지 않음 (순서는 표의 ▲▼로)
-  else data.start = 0; // 새로 등록할 때 시작가는 0원(희망가를 받아 나중에 정함)
   if (!data.name) return setMsg("물품명을 입력해 주세요.", true);
   data.live = $("#f_live").checked;
   if (data.live) {
