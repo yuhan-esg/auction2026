@@ -6,6 +6,8 @@ const LS = "auction.session.v1";
 const M = { me: null, live: null, offset: 0, busy: false };
 try { M.me = JSON.parse(localStorage.getItem(LS) || "null"); } catch (e) {}
 const now = () => Date.now() + M.offset;
+const CHAT_ONLY = new URLSearchParams(location.search).has("chat"); // 채팅 팝업 창
+const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem("mg." + k); localStorage.setItem("mg." + k, v); } catch (e) {} };
 
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, cache: "no-store", headers: { "content-type": "application/json", authorization: "Bearer " + (M.me?.token || ""), ...(opts.headers || {}) } });
@@ -51,23 +53,68 @@ async function boot() {
 }
 async function reloadChat() { try { const d = await api("/api/admin/live"); chatReset($("#mgMsgs"), d.msgs, { admin: true }); } catch (e) {} }
 
-function build() {
-  $("#app").innerHTML = `<div class="mg">
-    <div class="mg-pn"><h4>라이브 품목 순서 <span>누르면 그 품목으로</span></h4><div class="mg-ol" id="mgList"></div>
-      <div class="row" style="margin-top:10px"><button class="mg-sb" id="mgLater">⏭ 지금 품목 나중에</button></div>
-      <h4 style="margin-top:16px">방송 미리보기 <span>참여자와 같은 지연</span></h4><div class="lvp-vid" id="mgPrev" style="border-radius:12px"></div>
-      <h4 style="margin-top:16px">방송 정리 <span>테스트 후·방송 후</span></h4>
-      <div class="row" style="gap:6px"><button class="mg-sb" id="mgClear">채팅창 비우기</button><button class="mg-sb mg-danger" id="mgReset">방송 초기화</button></div>
-      <p class="mg-hint" style="margin-top:6px">· 채팅창 비우기: 채팅만 지워요.<br>· 방송 초기화: 라이브 품목의 손들기·낙찰 기록과 채팅을 지우고 방송 전으로 돌려요.</p></div>
-    <div class="mg-pn" id="mgCenter"></div>
-    <div class="mg-pn mg-chat"><h4>실시간 채팅 <span>메시지에 마우스를 올리면 관리 버튼</span></h4>
+function buildChatOnly() {
+  document.body.classList.add("mg-pop");
+  document.title = "방송 채팅";
+  $("#airBtn").remove();
+  const fs = Number(pref("fs")) || 16;
+  $("#app").innerHTML = `<div class="mgp" style="--fs:${fs}px">
+    <div class="mgp-bar" id="mgpBar"></div>
+    <div class="mg-pn mg-chat"><h4>실시간 채팅 <span class="mgp-fs"><button data-fs="-2">가−</button><button data-fs="2">가+</button></span></h4>
       <div class="lvp-msgs" id="mgMsgs"></div>
-      <div class="mg-qk">${["곧 마감합니다!", "더 계신가요? 🙌", "잠시만 기다려 주세요", "감사합니다 ♥"].map((t) => `<button data-q="${esc(t)}">${esc(t)}</button>`).join("")}</div>
-      <div class="mg-inp"><input id="mgIn" maxlength="200" placeholder="매니저로 채팅 보내기…" autocomplete="off"><button id="mgSend">보내기</button></div></div></div>`;
+      <div class="mg-inp" style="margin-top:8px"><input id="mgIn" maxlength="200" placeholder="매니저로 채팅 보내기…" autocomplete="off"><button id="mgSend">보내기</button></div></div></div>`;
+  $$("[data-fs]").forEach((b) => (b.onclick = () => {
+    const box = $(".mgp"), v = Math.min(26, Math.max(12, (parseInt(box.style.getPropertyValue("--fs")) || 16) + Number(b.dataset.fs)));
+    box.style.setProperty("--fs", v + "px"); pref("fs", v);
+  }));
+  bindChat();
+}
+function bindChat() {
   const say = async (text) => { if (!text) return; try { await api("/api/admin/live", { method: "POST", body: JSON.stringify({ a: "say", text }) }); $("#mgIn").value = ""; } catch (e) { toast(e.message); } };
   $("#mgSend").onclick = () => say($("#mgIn").value.trim());
   $("#mgIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); say($("#mgIn").value.trim()); } });
   $$("[data-q]").forEach((b) => (b.onclick = () => say(b.dataset.q)));
+  const box = $("#mgMsgs");
+  new MutationObserver(() => {
+    $$(".cm.chat:not([data-acts])", box).forEach((el) => {
+      el.dataset.acts = "1";
+      el.insertAdjacentHTML("beforeend", `<span class="acts"><button class="del">삭제</button><button class="mute">5분 채팅 금지</button></span>`);
+      $(".del", el).onclick = () => act("chatdel", { id: Number(el.dataset.id) });
+      $(".mute", el).onclick = async () => { if (await modal({ title: "채팅 금지", body: "이 분은 5분 동안 채팅을 쓸 수 없어요.\n손들기(입찰)는 그대로 할 수 있어요.", ok: "5분 금지" })) act("mute", { id: Number(el.dataset.id), minutes: 5 }, "5분 동안 채팅을 멈췄어요"); };
+    });
+  }).observe(box, { childList: true });
+}
+function renderBar() {
+  const lv = M.live, el = $("#mgpBar"); if (!lv || !el) return;
+  const air = $("#air"); air.textContent = lv.on ? "● 방송 중" : "방송 전"; air.classList.toggle("off", !lv.on);
+  const t = now(), it = lv.item, ph = lv.phase;
+  const cdLeft = ph === "countdown" ? Math.max(0, Math.ceil((lv.cdEnd - t) / 1000)) : 0;
+  const sig = JSON.stringify([it, ph, lv.on, cdLeft, lv.viewers]);
+  if (el.dataset.sig === sig) return; el.dataset.sig = sig;
+  el.innerHTML = it ? `<div class="nm"><small>${it.index}/${it.total} · ${esc(phaseText(lv, t))}</small><b>${esc(it.name)}</b></div>
+    <div class="pr ${ph === "countdown" ? "cd" : ""}">${ph === "countdown" ? `<span class="cdn">${cdLeft}</span>` : ""}<small>${ph === "closed" ? "최종" : "최고가"}</small><b>${it.top ? won(it.top.amount) : "아직 없음"}</b><small>${it.top ? esc(it.top.emp) + " · " + it.bidCount + "회" : "다음 " + won(it.ask)}</small></div>`
+    : `<div class="nm"><b>${lv.on ? "품목 소개 전이에요" : "방송 전이에요"}</b><small>${lv.on ? `👀 ${lv.viewers}명 시청 중` : "매니저 화면에서 방송을 시작해 주세요"}</small></div>`;
+}
+
+function build() {
+  if (CHAT_ONLY) return buildChatOnly();
+  $("#app").innerHTML = `<div class="mg">
+    <div class="mg-pn"><h4>라이브 품목 순서 <span>누르면 그 품목으로</span></h4><div class="mg-ol" id="mgList"></div>
+      <div class="row" style="margin-top:10px"><button class="mg-sb" id="mgLater">⏭ 지금 품목 나중에</button></div>
+      <h4 style="margin-top:16px">방송 미리보기 <button class="mg-sb" id="mgVidT" style="padding:3px 10px;font-size:11.5px"></button></h4><div class="lvp-vid" id="mgPrev" style="border-radius:12px"></div><p class="mg-hint hidden" id="mgVidOff" style="margin:0">영상을 숨겼어요. 소리도 꺼져요.<br>실시간 화면은 YouTube Studio에서 보세요.</p>
+      <h4 style="margin-top:16px">방송 정리 <span>테스트 후·방송 후</span></h4>
+      <div class="row" style="gap:6px"><button class="mg-sb" id="mgClear">채팅창 비우기</button><button class="mg-sb mg-danger" id="mgReset">방송 초기화</button></div>
+      <p class="mg-hint" style="margin-top:6px">· 채팅창 비우기: 채팅만 지워요.<br>· 방송 초기화: 라이브 품목의 손들기·낙찰 기록과 채팅을 지우고 방송 전으로 돌려요.</p></div>
+    <div class="mg-pn" id="mgCenter"></div>
+    <div class="mg-pn mg-chat"><h4>실시간 채팅 <button class="mg-sb" id="mgPop" style="padding:3px 10px;font-size:11.5px">↗ 채팅만 따로 띄우기</button></h4>
+      <div class="lvp-msgs" id="mgMsgs"></div>
+      <div class="mg-qk">${["곧 마감합니다!", "더 계신가요? 🙌", "잠시만 기다려 주세요", "감사합니다 ♥"].map((t) => `<button data-q="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+      <div class="mg-inp"><input id="mgIn" maxlength="200" placeholder="매니저로 채팅 보내기…" autocomplete="off"><button id="mgSend">보내기</button></div></div></div>`;
+  bindChat();
+  $("#mgPop").onclick = () => { const w = window.open("/manager.html?chat=1", "mgchat", "width=440,height=860"); if (!w) toast("팝업이 막혔어요. 주소창 오른쪽에서 팝업을 허용해 주세요"); };
+  const vidT = () => { const off = pref("vid") === "off"; $("#mgVidT").textContent = off ? "영상 보이기" : "영상 숨기기"; $("#mgPrev").classList.toggle("hidden", off); $("#mgVidOff").classList.toggle("hidden", !off); $("#mgPrev").dataset.src = "-"; render(); };
+  $("#mgVidT").onclick = () => { pref("vid", pref("vid") === "off" ? "on" : "off"); vidT(); };
+  setTimeout(vidT);
   $("#mgLater").onclick = () => act("later", {}, "맨 뒤로 미뤘어요");
   $("#mgClear").onclick = async () => {
     if (await modal({ title: "채팅창 비우기", body: "모든 참여자 화면에서 지금까지의 채팅이 지워져요.\n손들기(입찰)와 낙찰 기록은 그대로 남아요.", ok: "비우기", danger: true })) act("chatclear", {}, "채팅창을 비웠어요");
@@ -78,16 +125,6 @@ function build() {
     if (v !== "초기화") return toast("확인 문구가 일치하지 않습니다");
     act("reset", { confirm: v }, "방송 전 상태로 돌렸어요");
   };
-  // 채팅 관리 버튼 (일반 채팅에만)
-  const box = $("#mgMsgs");
-  new MutationObserver(() => {
-    $$(".cm.chat:not([data-acts])", box).forEach((el) => {
-      el.dataset.acts = "1";
-      el.insertAdjacentHTML("beforeend", `<span class="acts"><button class="del">삭제</button><button class="mute">5분 채팅 금지</button></span>`);
-      $(".del", el).onclick = () => act("chatdel", { id: Number(el.dataset.id) });
-      $(".mute", el).onclick = async () => { if (await modal({ title: "채팅 금지", body: "이 분은 5분 동안 채팅을 쓸 수 없어요.\n손들기(입찰)는 그대로 할 수 있어요.", ok: "5분 금지" })) act("mute", { id: Number(el.dataset.id), minutes: 5 }, "5분 동안 채팅을 멈췄어요"); };
-    });
-  }).observe(box, { childList: true });
   $("#airBtn").onclick = async () => {
     const on = !M.live.on;
     if (!(await modal({ title: on ? "방송 시작" : "방송 종료", body: on ? "참여자 화면이 ‘지금 라이브 중’으로 바뀌고\n채팅과 손들기를 할 수 있게 돼요." : "참여자 화면에서 라이브가 끝난 것으로 보여요.\n채팅과 손들기가 닫혀요.", ok: on ? "방송 시작" : "방송 종료", danger: !on }))) return;
@@ -96,6 +133,7 @@ function build() {
 }
 
 function render() {
+  if (CHAT_ONLY) return renderBar();
   const lv = M.live; if (!lv || !$("#mgCenter")) return;
   const t = now(), it = lv.item, ph = lv.phase;
   const air = $("#air"); air.textContent = lv.on ? "● 방송 중 · 매니저 모드" : "방송 전"; air.classList.toggle("off", !lv.on);
@@ -120,8 +158,8 @@ function render() {
   }
   $("#mgLater").disabled = !it || !(ph === "ready" && !it.top);
   // 미리보기 영상
-  const pv = $("#mgPrev"), want = lv.embed || "";
-  if (pv.dataset.src !== want) { pv.dataset.src = want; pv.innerHTML = want ? `<iframe src="${esc(want)}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; fullscreen; encrypted-media" title="방송 미리보기"></iframe>` : `<div class="off"><b>영상 주소가 없어요</b><span>관리자 화면 ‘라이브 방송’ 탭에서 넣어 주세요.</span></div>`; }
+  const pv = $("#mgPrev"), want = pref("vid") === "off" ? "" : lv.embed || "";
+  if (pv.dataset.src !== want) { pv.dataset.src = want; pv.innerHTML = pref("vid") === "off" ? "" : want ? `<iframe src="${esc(want)}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; fullscreen; encrypted-media" title="방송 미리보기"></iframe>` : `<div class="off"><b>영상 주소가 없어요</b><span>관리자 화면 ‘라이브 방송’ 탭에서 넣어 주세요.</span></div>`; }
   // 가운데 진행판
   const c = $("#mgCenter");
   const cdLeft = ph === "countdown" ? Math.max(0, Math.ceil((lv.cdEnd - t) / 1000)) : 0;

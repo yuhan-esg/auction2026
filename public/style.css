@@ -738,3 +738,28 @@ table.t th{background:#eef5e4;color:var(--ink)}
   .lvm-card .pr .pre{display:none}
   .lvm-card .nm{font-size:12px}.lvm-card .pr{font-size:11.5px}
 }
+/* 손들기(입찰) 메시지: 매니저 안내처럼 연한 바탕 + 왼쪽 체리색 줄 */
+.cm.bid{background:#fbf0f3;border:0;border-left:4px solid #b5173f;border-radius:8px;padding:5px 10px;font-weight:700;color:var(--ink)}
+.cm.bid b{color:#b5173f}
+@media (max-width:860px){.cm.bid{padding:4px 9px}}
+/* 매니저: 영상 숨기기 / 채팅 팝업 */
+.mg-pn h4 .mg-sb{font-size:11.5px}
+#mgPrev.hidden,.mg-hint.hidden{display:none}
+body.mg-pop header.top .wrap{height:52px;gap:8px;padding:0 10px}
+body.mg-pop .brand .logo{height:36px;width:auto}
+body.mg-pop .admin-tag{display:none}
+.mgp{display:flex;flex-direction:column;gap:10px;padding:10px;height:calc(100vh - 52px)}
+.mgp .mg-chat{flex:1;min-height:0}
+.mgp .lvp-msgs{font-size:var(--fs,16px)}
+.mgp .mg-chat .cm .acts button{font-size:12px}
+.mgp-bar{display:flex;align-items:center;gap:10px;background:var(--paper);border:2.5px solid var(--line);border-radius:16px;padding:9px 12px}
+.mgp-bar .nm{flex:1;min-width:0}
+.mgp-bar .nm small{display:block;color:var(--muted);font-weight:700;font-size:12px}
+.mgp-bar .nm b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mgp-bar .pr{text-align:right;position:relative}
+.mgp-bar .pr small{display:block;color:var(--muted);font-weight:700;font-size:11.5px}
+.mgp-bar .pr b{display:block;font-size:22px;font-weight:900;color:#b5173f;font-variant-numeric:tabular-nums;line-height:1.15}
+.mgp-bar .pr.cd{padding-left:46px}
+.mgp-bar .cdn{position:absolute;left:0;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;background:var(--red);color:#fff;font-weight:900;font-size:22px;display:grid;place-items:center}
+.mgp-fs{display:flex;gap:4px}
+.mgp-fs button{border:2px solid var(--line);background:#fff;border-radius:999px;padding:1px 9px;font-weight:800;font-size:12px;color:var(--ink)}

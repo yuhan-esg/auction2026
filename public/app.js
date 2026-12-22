@@ -683,7 +683,7 @@ function updateLive() {
   else if (lv.phase === "paused") { label = "잠시 멈췄어요"; sub = "매니저 안내를 기다려 주세요"; }
   else if (lv.phase === "closed") { mine = mineTop; label = it.state === "sold" ? (mineTop ? "♥ 축하해요! 낙찰됐어요" : "♥ 낙찰됐어요") : "유찰됐어요"; sub = mineTop ? "수령 방법은 담당자가 따로 안내해 드려요" : "다음 물품을 기다려 주세요"; }
   else if (mineTop) { mine = true; label = "♥ 지금 내가 최고가예요"; sub = "다른 분이 손들면 다시 손들 수 있어요"; }
-  else { ok = true; label = `✋ ${won(it.ask)}에 손들기`; sub = lv.phase === "countdown" ? `마감까지 ${Math.max(0, Math.ceil((lv.cdEnd - t) / 1000))}초 · 누르면 바로 입찰돼요` : "누르면 바로 입찰돼요"; }
+  else { ok = true; label = `✋ ${won(it.ask)}에 손들기`; sub = lv.phase === "countdown" ? `마감까지 ${Math.max(0, Math.ceil((lv.cdEnd - t) / 1000))}초 · 누르면 바로 입찰에 참여해요` : "누르면 바로 입찰에 참여해요"; }
   h.innerHTML = `${esc(label)}<small>${esc(sub)}</small>`;
   h.disabled = !ok || S.lbusy;
   h.classList.toggle("lv-mine", mine);
