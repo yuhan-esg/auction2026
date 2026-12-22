@@ -109,7 +109,7 @@ function render() {
     list.dataset.sig = lsig;
     list.innerHTML = lv.queue.length ? lv.queue.map((q) => {
       const cur = it && it.id === q.id, [lab, cls] = cur && q.state !== "sold" && q.state !== "pass" ? ["진행 중", "s-now"] : L[q.state] || L.wait;
-      return `<button class="mg-oi ${cur ? "now" : ""} ${q.state === "sold" || q.state === "pass" ? "done" : ""}" data-id="${esc(q.id)}">${thumbTag(q)}<div class="t"><b>${esc(q.name)}</b><small>${q.state === "sold" ? `낙찰 ${won(q.final)} · ${esc(q.winner || "")}` : `시작 ${won(Math.max(q.start, q.step))} · 호가 ${won(q.step)}`}</small></div><span class="mg-st ${cls}">${lab}</span></button>`;
+      return `<button class="mg-oi ${cur ? "now" : ""} ${q.state === "sold" || q.state === "pass" ? "done" : ""}" data-id="${esc(q.id)}">${thumbTag(q)}<div class="t"><b>${esc(q.name)}</b><small>${q.state === "sold" ? `낙찰 ${won(q.final)} · ${esc(q.winner || "")}` : `시작 ${q.start > 0 ? won(q.start) : "미정"} · 호가 ${won(q.step)}`}</small></div><span class="mg-st ${cls}">${lab}</span></button>`;
     }).join("") : `<div class="center" style="padding:16px 0">라이브 품목이 없어요.<br>관리자 화면에서 등록해 주세요.</div>`;
     $$(".mg-oi", list).forEach((b) => (b.onclick = async () => {
       const q = lv.queue.find((x) => x.id === b.dataset.id); if (!q || (it && it.id === q.id)) return;
@@ -133,7 +133,7 @@ function render() {
   c.innerHTML = it ? `
     <div class="mg-cur">${thumbTag(it)}<div class="nm"><small>${it.index} / ${it.total}번째${it.donor ? ` · 기부: ${esc(it.donor)}` : ""}</small><b>${esc(it.name)}</b><span class="lvp-state ${esc(ph)}" style="display:inline-block;margin-top:6px">${esc(phaseText(lv, t))}</span></div></div>
     <div class="mg-big">
-      <div class="mg-kv red"><small>${ph === "closed" ? "최종 금액" : "현재 최고가"}</small><b>${it.top ? won(it.top.amount) : "아직 없음"}</b><em>${it.top ? `최고 입찰: ${esc(it.top.emp)} · 손들기 ${it.bidCount}회` : `시작가 ${won(it.ask)}`}</em></div>
+      <div class="mg-kv red"><small>${ph === "closed" ? "최종 금액" : "현재 최고가"}</small><b>${it.top ? won(it.top.amount) : "아직 없음"}</b><em>${it.top ? `최고 입찰: ${esc(it.top.emp)} · 손들기 ${it.bidCount}회` : (it.start > 0 ? `시작가 ${won(it.start)}` : `시작가 미정 · 첫 손들기 ${won(it.ask)}`)}</em></div>
       <div class="mg-kv"><small>다음 손들기 금액</small><b>${ph === "closed" ? "마감" : won(it.ask)}</b><em>${ph === "closed" ? "‘다음 품목’을 눌러 이어서 진행하세요" : "참여자 버튼에 이 금액이 보여요"}</em></div>
     </div>
     <div class="mg-ctl">

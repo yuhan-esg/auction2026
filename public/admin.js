@@ -301,7 +301,7 @@ function refreshItems() {
   const its = A.ov.items;
   if (!its.length) { tb.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:20px">등록된 물품이 없습니다. 위에서 물품을 등록해 주세요.</td></tr>`; return; }
   tb.innerHTML = its.map((it, i) => `<tr>
-    <td style="white-space:nowrap"><button class="btn ghost sm" data-mu="${i}" ${i ? "" : "disabled"} aria-label="위로">▲</button> <button class="btn ghost sm" data-md="${i}" ${i < its.length - 1 ? "" : "disabled"} aria-label="아래로">▼</button></td>
+    <td style="white-space:nowrap"><button class="btn ghost sm" data-mu="${i}" ${i && !!its[i - 1].live === !!it.live ? "" : "disabled"} aria-label="위로">▲</button> <button class="btn ghost sm" data-md="${i}" ${i < its.length - 1 && !!its[i + 1].live === !!it.live ? "" : "disabled"} aria-label="아래로">▼</button></td>
     <td>${imgUrl(it) ? `<img src="${imgUrl(it)}" alt="" style="width:48px;height:36px;object-fit:cover;border-radius:5px;display:block">` : "-"}</td>
     <td>${esc(it.name)}</td>
     <td class="num">${it.wish.count ? `<button class="btn ghost sm" data-w="${esc(it.id)}" title="중앙값 ${won(it.wish.median)} · 최저 ${won(it.wish.min)} · 최고 ${won(it.wish.max)}">${it.wish.count}명 · 평균 ${won(it.wish.avg)}</button>` : `<span style="color:var(--muted)">-</span>`}</td>
@@ -523,6 +523,9 @@ function buildEtc() {
   <div class="panel" style="margin-top:16px"><h3 style="margin:0 0 6px">개인정보 삭제</h3>
     <p style="font-size:14px;color:#3a433d;margin:0 0 12px">낙찰 안내가 끝나면 수집한 휴대폰 번호를 모두 지워 주세요.<br>사번과 입찰 기록, 낙찰 결과는 남고 <b>번호만</b> 지워집니다.<br>참여자는 다시 로그인해야 합니다.</p>
     <button class="btn red sm" id="purge">휴대폰 번호 전체 삭제</button></div>
+  <div class="panel" style="margin-top:16px"><h3 style="margin:0 0 6px">부하 테스트 접속자 지우기</h3>
+    <p style="font-size:14px;color:#3a433d;margin:0 0 12px;line-height:1.7">부하 테스트 스크립트로 들어온 가짜 접속자(번호 010-0000-xxxx)의 로그인·채팅·희망가·진행 중 입찰을 지워요.<br>라이브 테스트였다면 먼저 ‘라이브 방송’ 탭의 <b>라이브 초기화</b>를 누른 뒤 이 버튼을 눌러 주세요.</p>
+    <button class="btn ghost sm" id="purgeLt">테스트 접속자 지우기</button></div>
   <div class="panel" style="margin-top:16px"><h3 style="margin:0 0 6px">전체 초기화</h3>
     <p style="font-size:14px;color:#3a433d;margin:0 0 12px">물품, 사진, 입찰 기록을 모두 지웁니다.<br>테스트를 마치고 실제 행사를 시작하기 전에 사용하세요.</p>
     <button class="btn red sm" id="reset">전체 초기화</button></div>`;
@@ -552,6 +555,10 @@ function buildEtc() {
   $("#unseed").onclick = async () => {
     if (!(await modal({ title: "샘플 물품 삭제", body: "[샘플] 물품과 그 입찰·사진 기록만 지웁니다.\n직접 등록한 물품은 그대로 남아요.", ok: "삭제", danger: true }))) return;
     try { const r = await api("/api/admin/samples", { method: "DELETE" }); toast(`샘플 ${r.deleted}개를 삭제했습니다`); await load(); refresh(); $("#unseed").disabled = true; } catch (e) { toast(e.message); }
+  };
+  $("#purgeLt").onclick = async () => {
+    if (!(await modal({ title: "테스트 접속자 지우기", body: "부하 테스트로 들어온 가짜 접속자 기록을 지웁니다.\n실제 임직원 기록은 그대로 남아요.", ok: "지우기", danger: true }))) return;
+    try { const r = await api("/api/admin/purge-loadtest", { method: "POST" }); toast(`테스트 접속자 ${r.removed}명을 지웠습니다`); await load(); refresh(); } catch (e) { toast(e.message); }
   };
   $("#purge").onclick = async () => {
     if (!(await modal({ title: "휴대폰 번호 전체 삭제", body: "모든 참여자의 휴대폰 번호를 삭제합니다.\n되돌릴 수 없습니다.\n먼저 ‘낙찰 결과’에서 낙찰 결과·참여자 명단 CSV를 받아 두세요.", ok: "삭제", danger: true }))) return;
@@ -652,7 +659,7 @@ async function loadLiveTab(fill) {
   if (!lv.queue.length) { box.innerHTML = `<div class="center" style="padding:20px 0">아직 라이브 품목이 없어요.</div>`; return; }
   box.innerHTML = `<div class="tscroll"><table class="t"><thead><tr><th>순서</th><th>사진</th><th>물품명</th><th>시작가</th><th>호가</th><th>상태</th><th></th></tr></thead><tbody>${lv.queue.map((q, i) => `<tr>
     <td class="num"><b>${i + 1}</b></td><td>${q.imgVer ? `<img src="/api/img/${encodeURIComponent(q.id)}?v=${q.imgVer}" alt="" style="width:48px;height:36px;object-fit:cover;border-radius:5px;display:block">` : "-"}</td>
-    <td>${esc(q.name)}</td><td class="num">${won(Math.max(q.start, q.step))}</td><td class="num">${won(q.step)}</td>
+    <td>${esc(q.name)}</td><td class="num">${q.start > 0 ? won(q.start) : `<span style="color:var(--red)">미정</span>`}</td><td class="num">${won(q.step)}</td>
     <td>${q.state === "sold" ? `낙찰 ${won(q.final)}` : L[q.state] || "대기"}</td>
     <td style="white-space:nowrap"><button class="btn ghost sm" data-up="${i}" ${i ? "" : "disabled"}>▲</button> <button class="btn ghost sm" data-dn="${i}" ${i < lv.queue.length - 1 ? "" : "disabled"}>▼</button></td></tr>`).join("")}</tbody></table></div>`;
   const move = async (i, d) => {

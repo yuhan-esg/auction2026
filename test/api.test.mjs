@@ -446,11 +446,41 @@ test("물품 순서 바꾸기: 목록 순서와 라이브 진행 순서가 함�
   assert.equal((await admin("POST", "/order", { ids: [a, b] })).status, 409, "일부만 보내면 거절");
   assert.equal((await admin("POST", "/order", { ids: [d, c, b, a] })).status, 200);
   let st = (await call("GET", "/api/state")).body;
-  assert.deepEqual(st.items.map((x) => x.name), ["라이브D", "웹C", "라이브B", "웹A"]);
+  assert.deepEqual(st.items.map((x) => x.name), ["라이브D", "라이브B", "웹C", "웹A"], "라이브끼리 먼저, 일반끼리 다음");
   assert.deepEqual(st.live.queue.map((x) => x.name), ["라이브D", "라이브B"]);
   // 라이브 탭에서 순서를 바꾸면 전체 목록에서도 그 자리끼리 바뀜
   await admin("POST", "/live", { a: "order", ids: [b, d] });
   st = (await call("GET", "/api/state")).body;
   assert.deepEqual(st.live.queue.map((x) => x.name), ["라이브B", "라이브D"]);
-  assert.deepEqual(st.items.map((x) => x.name), ["라이브B", "웹C", "라이브D", "웹A"]);
+  assert.deepEqual(st.items.map((x) => x.name), ["라이브B", "라이브D", "웹C", "웹A"]);
+});
+
+test("부하 테스트 접속자 지우기: 010-0000 번호로 들어온 가짜 접속자만 지움", async () => {
+  const { call, admin, login } = setup();
+  const id = (await admin("POST", "/items", { no: 1, name: "라이브", start: 0, step: 1000, live: true })).body.id;
+  for (const a of ["onair", "next", "open"]) await admin("POST", "/live", { a, on: true });
+  const real = await login("123456");
+  await real("POST", "/api/live/chat", { text: "진짜 사람" });
+  const f = await login("999001", "01000000001");
+  await f("POST", "/api/live/chat", { text: "가짜" });
+  assert.equal((await f("POST", "/api/live/bid", { itemId: id, amount: 1000 })).status, 200);
+  const r = (await admin("POST", "/purge-loadtest")).body;
+  assert.equal(r.removed, 1);
+  const msgs = (await call("GET", "/api/live/chat")).body.msgs.map((m) => m.text);
+  assert.ok(msgs.includes("진짜 사람") && !msgs.includes("가짜"));
+  assert.equal((await call("GET", "/api/state")).body.live.item.top, null);
+  assert.equal((await f("POST", "/api/live/chat", { text: "x" })).status, 401, "가짜 로그인은 끊김");
+});
+
+test("새로 추가한 라이브 품목은 라이브 묶음 끝에, 기부자 이름은 관리자에게만", async () => {
+  const { call, admin } = setup();
+  await admin("POST", "/items", { no: 1, name: "라이브1", start: 0, step: 50000, live: true, donor: "홍길동" });
+  await admin("POST", "/items", { no: 2, name: "일반1", start: 0, raises: [1000, 2000, 3000, 5000], endAt: Date.now() + 60000, donor: "김철수" });
+  await admin("POST", "/items", { no: 3, name: "라이브2", start: 0, step: 50000, live: true });
+  const st = (await call("GET", "/api/state")).body;
+  assert.deepEqual(st.items.map((x) => x.name), ["라이브1", "라이브2", "일반1"]);
+  assert.ok(st.items.every((x) => !x.donor), "참여자 화면에는 기부자 이름 없음");
+  assert.equal((await call("GET", "/api/items/" + st.items[0].id)).body.item.donor, "");
+  const ov = (await admin("GET", "/overview")).body;
+  assert.equal(ov.items.find((x) => x.name === "라이브1").donor, "홍길동");
 });

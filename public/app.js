@@ -383,7 +383,7 @@ function renderItem(app, id) {
     const lv = S.live || {}, mode = "live:" + !!lv.on + ":" + it.step + ":" + it.start;
     if (area.dataset.mode !== mode) {
       area.dataset.mode = mode;
-      area.innerHTML = `<div class="lv-detail"><b>🔴 라이브 방송 경매 품목이에요</b><br>${lv.on ? "지금 방송 중이에요! 들어가서 손들어 보세요." : `${esc(liveWhen(lv.at))}에<br>방송에서 손들기로 입찰해요.`}<br><span style="font-size:13px;color:var(--muted)">시작가 ${won(Math.max(it.start, it.step))} · 호가 ${won(it.step)}</span></div>
+      area.innerHTML = `<div class="lv-detail"><b>🔴 라이브 방송 경매 품목이에요</b><br>${lv.on ? "지금 방송 중이에요! 들어가서 손들어 보세요." : `${esc(liveWhen(lv.at))}에<br>방송에서 손들기로 입찰해요.`}<br><span style="font-size:13px;color:var(--muted)">시작가 ${it.start > 0 ? won(it.start) : "미정"} · 호가 ${won(it.step)}</span></div>
         ${lv.on ? `<a class="btn" href="#live" style="display:block;text-align:center;margin-top:10px;background:var(--red)">▶ 라이브 들어가기</a>` : ""}`;
     }
     return;
@@ -565,14 +565,14 @@ function renderPromo() {
         <div><span class="lv-k"><i></i>지금 라이브 중</span>${S.me?.isAdmin && lv.viewers > 0 ? `<span class="lv-viewers">👀 ${lv.viewers}명 시청 중 <small>(관리자만 보여요)</small></span>` : ""}</div>
         <h3>라이브 경매가 진행 중이에요!</h3>
         ${it ? `<div class="lv-now">${thumbTag(it)}<div class="lv-now-t"><small>${closed ? "방금 끝난 물품" : "지금 경매 중"} · ${it.index}/${it.total}번째</small><b>${esc(it.name)}</b></div>
-          <div class="lv-now-p"><small>${closed ? (it.state === "sold" ? "낙찰가" : "유찰") : it.top ? "현재 최고가" : "시작가"}</small><b>${closed && it.state !== "sold" ? "-" : won(it.top ? it.top.amount : it.ask)}</b></div></div>`
+          <div class="lv-now-p"><small>${closed ? (it.state === "sold" ? "낙찰가" : "유찰") : it.top ? "현재 최고가" : it.start > 0 ? "시작가" : "첫 손들기 금액"}</small><b>${closed && it.state !== "sold" ? "-" : won(it.top ? it.top.amount : it.ask)}</b></div></div>`
           : `<div class="lv-now"><div class="lv-now-t"><small>잠시만요</small><b>곧 다음 물품을 소개해요</b></div></div>`}
       </div>
       <a class="lv-go" href="#live"><b>▶ 라이브 들어가기</b><small>영상 보면서 손들기로 입찰해요</small></a></div>`;
     return;
   }
   const n = lv.queue.length, show = lv.queue.slice(0, 3);
-  const price = (q) => (q.state === "sold" ? `<i class="pre">낙찰 </i>${won(q.final)}` : q.state === "pass" ? "유찰" : `<i class="pre">시작가 </i>${won(Math.max(q.start, q.step))}`);
+  const price = (q) => (q.state === "sold" ? `<i class="pre">낙찰 </i>${won(q.final)}` : q.state === "pass" ? "유찰" : `<i class="pre">시작가 </i>${q.start > 0 ? won(q.start) : "미정"}`);
   // 방송은 하루뿐이라 작게: 왼쪽 안내 + 오른쪽 사진 카드 2~3개
   el.innerHTML = `<div class="lv-promo lv-mini">
     <div class="lvm-l">
@@ -669,7 +669,7 @@ function updateLive() {
   if (cur.dataset.sig !== csig) {
     cur.dataset.sig = csig;
     cur.innerHTML = it ? `${thumbTag(it)}<div class="nm"><small>${esc(phaseText(lv, t))} · ${it.index}/${it.total}번째</small><b>${esc(it.name)}</b></div>
-      <div class="pr"><small>${it.top ? `${lv.phase === "closed" ? "낙찰가" : "현재 최고가"} · ${mineTop ? "나" : esc(it.top.emp)}` : "시작가"}</small><b>${won(it.top ? it.top.amount : it.ask)}</b></div><span class="lvp-state ${esc(lv.phase)}">${esc(phaseText(lv, t))}</span>`
+      <div class="pr"><small>${it.top ? `${lv.phase === "closed" ? "낙찰가" : "현재 최고가"} · ${mineTop ? "나" : esc(it.top.emp)}` : it.start > 0 ? "시작가" : "첫 손들기 금액"}</small><b>${won(it.top ? it.top.amount : it.ask)}</b></div><span class="lvp-state ${esc(lv.phase)}">${esc(phaseText(lv, t))}</span>`
       : `<div class="nm"><small>${lv.on ? "잠시만요" : "방송 전"}</small><b>${lv.on ? "다음 물품을 준비하고 있어요" : "방송이 시작되면 물품을 하나씩 소개해요"}</b></div>`;
     cur.insertAdjacentHTML("beforeend", `<span class="lvp-more">${S.sheet ? "접기 ▴" : "상세 ▾"}</span>`);
   }
@@ -697,7 +697,7 @@ function orderHtml(lv, vertical) {
     const now = lv.item && lv.item.id === q.id && q.state !== "sold" && q.state !== "pass";
     const st = now ? "진행 중" : L[q.state] || "대기";
     return `<div class="lvo ${now ? "now" : ""} ${q.state === "sold" || q.state === "pass" ? "done" : ""}">${thumbTag(q)}<div class="t"><small>${i + 1}번째 · ${st}</small><b>${esc(q.name)}</b>
-      <span>${q.state === "sold" ? `낙찰 ${won(q.final)}` : q.state === "pass" ? "유찰" : `시작가 ${won(Math.max(q.start, q.step))}`}</span></div></div>`;
+      <span>${q.state === "sold" ? `낙찰 ${won(q.final)}` : q.state === "pass" ? "유찰" : `시작가 ${q.start > 0 ? won(q.start) : "미정"}`}</span></div></div>`;
   }).join("") || `<div class="lvo empty">라이브 품목이 없어요.</div>`;
 }
 function infoHtml() {

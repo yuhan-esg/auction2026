@@ -182,7 +182,7 @@ export class Auction extends DurableObject {
     const closed = now >= it.end_at;
     const wc = this.first(`SELECT COUNT(*) AS c FROM wishes WHERE item_id=?`, it.id).c;
     return {
-      id: it.id, no: it.no, name: it.name, sample: !!it.is_sample, description: it.description, donor: it.donor,
+      id: it.id, no: it.no, name: it.name, sample: !!it.is_sample, description: it.description, donor: "", // 기부자 이름은 관리자 화면에서만
       start: it.start_price, step: it.step, raises: itemRaises(it), endAt: it.end_at, imgVer: it.img_ver || 0, photoVer: it.photo_ver || 0,
       bidCount: cnt,
       top: top ? { amount: top.amount, emp: maskEmp(top.emp), pid: top.pid, at: top.at } : null,
@@ -192,7 +192,8 @@ export class Auction extends DurableObject {
       live: !!it.is_live, liveState: it.live_state || null,
     };
   }
-  items() { return this.all(`SELECT * FROM items ORDER BY no ASC`); }
+  // 라이브 품목끼리 먼저, 그다음 일반 품목끼리 (나중에 추가해도 각 묶음 맨 끝으로)
+  items() { return this.all(`SELECT * FROM items ORDER BY COALESCE(is_live,0) DESC, no ASC`); }
   state() {
     const now = Date.now();
     return { now, eventName: this.eventName(), notice: this.notice(), faviconVer: int(this.getSetting("favicon_ver")) || 0, schedule: this.schedule(now), items: this.items().map((it) => this.summary(it, now)), live: this.liveState(false) };
@@ -511,7 +512,7 @@ export class Auction extends DurableObject {
     if (cur) {
       const top = this.topBid(cur.id, cur.end_at);
       const cnt = this.first(`SELECT COUNT(*) AS c FROM bids WHERE item_id=?`, cur.id).c;
-      item = { id: cur.id, name: cur.name, donor: cur.donor, imgVer: cur.img_ver || 0, start: cur.start_price, step: cur.step, ask: this.liveAsk(cur, top), bidCount: cnt,
+      item = { id: cur.id, name: cur.name, donor: admin ? cur.donor : "", imgVer: cur.img_ver || 0, start: cur.start_price, step: cur.step, ask: this.liveAsk(cur, top), bidCount: cnt,
         state: cur.live_state || "wait", index: rows.indexOf(cur) + 1, total: rows.length,
         top: top ? { amount: top.amount, pid: top.pid, emp: admin ? top.emp : maskEmp(top.emp), at: top.at } : null };
     }
@@ -651,7 +652,7 @@ export class Auction extends DurableObject {
     const cur = rt.itemId ? this.first(`SELECT * FROM items WHERE id=?`, rt.itemId) : null;
     const busy = cur && !cur.settled_at && ["open", "countdown", "paused"].includes(rt.phase);
     const won = (n) => Number(n).toLocaleString("ko-KR") + "원";
-    const intro = (it) => this.chatPost("ann", `다음 물품은 ‘${it.name}’예요! 시작가 ${won(Math.max(it.start_price, it.step))} · 호가 ${won(it.step)}`, { itemId: it.id, tone: "intro" });
+    const intro = (it) => this.chatPost("ann", `다음 물품은 ‘${it.name}’예요! ${it.start_price > 0 ? `시작가 ${won(it.start_price)}` : `첫 손들기 ${won(it.step)}`} · 호가 ${won(it.step)}`, { itemId: it.id, tone: "intro" });
     const done = async () => { this.sendLive(); return json({ ok: true, live: this.liveState(true) }); };
     if (a === "settings") {
       if ("at" in b) { const t = int(b.at); t > 0 ? this.setSetting("live_at", t) : this.run(`DELETE FROM settings WHERE key='live_at'`); }
@@ -830,6 +831,7 @@ export class Auction extends DurableObject {
     const now = Date.now();
     const items = this.items().map((it) => {
       const s = this.summary(it, now);
+      s.donor = it.donor;
       const top = this.topBid(it.id, it.end_at);
       const ws = this.all(`SELECT amount FROM wishes WHERE item_id=? ORDER BY amount`, it.id).map((r) => r.amount);
       const med = ws.length ? (ws.length % 2 ? ws[(ws.length - 1) / 2] : Math.round((ws[ws.length / 2 - 1] + ws[ws.length / 2]) / 2)) : null;
@@ -1064,6 +1066,21 @@ export class Auction extends DurableObject {
         return json({ ok: true });
       }
       if (p === "/export.csv" && m === "GET") return this.exportCsv(url.searchParams.get("type") || "winners");
+      if (p === "/purge-loadtest" && m === "POST") { // 부하 테스트 스크립트로 들어온 가짜 접속자(번호 010-0000-xxxx) 기록 지우기
+        const emps = this.all(`SELECT DISTINCT emp FROM sessions WHERE phone LIKE '0100000%'`).map((r) => r.emp);
+        for (const e of emps) {
+          if (this.first(`SELECT 1 AS x FROM sessions WHERE emp=? AND phone NOT LIKE '0100000%'`, e)) continue; // 실제 사람이 같은 사번을 쓰면 건드리지 않음
+          this.run(`DELETE FROM chat WHERE emp=?`, e);
+          this.run(`DELETE FROM chat_mute WHERE emp=?`, e);
+          this.run(`DELETE FROM wishes WHERE emp=?`, e);
+          this.run(`DELETE FROM bids WHERE emp=? AND item_id IN (SELECT id FROM items WHERE settled_at IS NULL)`, e);
+        }
+        this.run(`DELETE FROM sessions WHERE phone LIKE '0100000%'`);
+        this.audit(sess, "부하 테스트 접속자 삭제", null, `${emps.length}명`);
+        this.sendAll(JSON.stringify({ type: "chatreload" }));
+        this.broadcast(); this.sendLive();
+        return json({ ok: true, removed: emps.length });
+      }
       if (p === "/purge-personal" && m === "POST") {
         this.run(`UPDATE bids SET phone=NULL`);
         this.run(`DELETE FROM sessions WHERE is_admin<>1`);
