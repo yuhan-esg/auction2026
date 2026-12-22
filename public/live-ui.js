@@ -63,3 +63,48 @@ export function floatReacts(box, counts) {
     }
   }
 }
+
+// 유튜브 영상을 항상 실시간으로 유지
+// - 멈춤 상태로 3초 넘게 있으면 실시간 위치로 이동해 다시 재생
+// - 실시간보다 25초 넘게 뒤처지면 실시간으로 이동
+// - 로딩이 15초 넘게 멈춰 있으면 영상을 새로 불러옴
+// - 다른 창을 보다가 돌아오면 실시간으로 이동
+export function ytEmbedUrl(url) {
+  if (!/youtube(-nocookie)?\.com\/embed\//.test(url)) return url;
+  return url + (url.includes("?") ? "&" : "?") + "enablejsapi=1&origin=" + encodeURIComponent(location.origin);
+}
+export function keepLive(iframe) {
+  if (!iframe || !/youtube(-nocookie)?\.com\/embed\//.test(iframe.src)) return () => {};
+  const P = { state: -1, since: Date.now(), cur: 0, dur: 0, last: 0, cooldown: 0 };
+  const send = (func, args = []) => { try { iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func, args, id: 1, channel: "widget" }), "*"); } catch (e) {} };
+  const listen = () => { try { iframe.contentWindow.postMessage(JSON.stringify({ event: "listening", id: 1, channel: "widget" }), "*"); } catch (e) {} };
+  const toLive = () => { if (Date.now() < P.cooldown) return; P.cooldown = Date.now() + 8000; if (P.dur > 0) send("seekTo", [P.dur + 60, true]); send("playVideo"); };
+  const onMsg = (e) => {
+    if (e.source !== iframe.contentWindow || typeof e.data !== "string") return;
+    let d; try { d = JSON.parse(e.data); } catch (x) { return; }
+    P.last = Date.now();
+    const info = d.event === "onStateChange" ? { playerState: d.info } : d.info;
+    if (!info || typeof info !== "object") return;
+    if (typeof info.playerState === "number" && info.playerState !== P.state) { P.state = info.playerState; P.since = Date.now(); }
+    if (typeof info.currentTime === "number") P.cur = info.currentTime;
+    if (typeof info.duration === "number") P.dur = info.duration;
+  };
+  const reload = () => { const u = new URL(iframe.src); u.searchParams.set("r", Date.now()); P.cooldown = Date.now() + 15000; P.state = -1; P.since = Date.now(); iframe.src = u.toString(); };
+  const tick = () => {
+    if (!iframe.isConnected) return stop();
+    if (document.hidden) return;
+    listen();
+    const held = Date.now() - P.since;
+    if (P.state === 2 && held > 3000) toLive(); // 멈춤
+    else if (P.state === 1 && P.dur > 0 && P.dur - P.cur > 25) toLive(); // 뒤처짐
+    else if ((P.state === -1 || P.state === 5) && P.last && held > 5000) toLive(); // 자동 재생이 안 됐을 때
+    else if (P.state === 3 && held > 15000 && Date.now() > P.cooldown) reload(); // 로딩 멈춤
+  };
+  const onVis = () => { if (!document.hidden) { P.cooldown = 0; setTimeout(toLive, 600); } };
+  window.addEventListener("message", onMsg);
+  document.addEventListener("visibilitychange", onVis);
+  iframe.addEventListener("load", () => setTimeout(listen, 300));
+  const timer = setInterval(tick, 2000);
+  function stop() { clearInterval(timer); window.removeEventListener("message", onMsg); document.removeEventListener("visibilitychange", onVis); }
+  return stop;
+}

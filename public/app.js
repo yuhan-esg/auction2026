@@ -1,5 +1,5 @@
 import { $, $$, esc, won, fmtDT, fmtDTs, fmtDTfull, countdown, digits, toast, modal, GIFT_PH, imgUrl, connectLive, applyFavicon, splitTime, pad } from "./common.js";
-import { thumbTag, phaseText, chatAppend, chatReset } from "./live-ui.js";
+import { thumbTag, phaseText, chatAppend, chatReset, ytEmbedUrl, keepLive } from "./live-ui.js";
 
 const LS = "auction.session.v1";
 const S = {
@@ -605,6 +605,9 @@ function tickLive() {
 async function loadChat() {
   try { const r = await api("/api/live/chat"); const box = $("#lvMsgs"); if (box) chatReset(box, r.msgs, { mePid: S.me?.pid }); } catch (e) {}
 }
+// 모바일 브라우저(카톡·팀즈 등 앱 안 브라우저 포함)에서 실제로 보이는 높이로 맞춤
+const setAppH = () => document.documentElement.style.setProperty("--app-h", window.innerHeight + "px");
+setAppH(); window.addEventListener("resize", setAppH); window.visualViewport?.addEventListener("resize", setAppH);
 function renderLive(app) {
   if (app.dataset.view !== "live") {
     app.dataset.view = "live";
@@ -612,10 +615,11 @@ function renderLive(app) {
       <div class="lvp-left">
         <div class="lvp-vid"><div id="lvFrame"></div><div class="lvp-badges" id="lvBadges"></div><div class="lvp-cdbig hidden" id="lvCdBig"></div></div>
         <div class="lvp-cur" id="lvCur" role="button" tabindex="0"></div>
-        <div class="lvp-pc">
-          <div class="lvp-sec"><h4>경매 순서</h4><div class="lvp-order" id="lvOrderPc"></div></div>
-          <div class="lvp-sec" id="lvInfoPcBox"><h4>지금 물품 상세</h4><div id="lvInfoPc"></div></div>
-        </div>
+        <div class="lvp-sec lvp-mid"><h4>경매 순서</h4><div class="lvp-order" id="lvOrderMid"></div></div>
+      </div>
+      <div class="lvp-pc">
+        <div class="lvp-sec" id="lvInfoPcBox"><h4>지금 물품 상세</h4><div id="lvInfoPc"></div></div>
+        <div class="lvp-sec lvp-side-order"><h4>경매 순서</h4><div class="lvp-order" id="lvOrderPc"></div></div>
       </div>
       <div class="lvp-chat"><h4>실시간 채팅 <span>매니저 안내는 왼쪽에 색 줄이 있어요</span></h4>
         <div class="lvp-msgs" id="lvMsgs"></div>
@@ -632,7 +636,9 @@ function renderLive(app) {
     $("#lvIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(); } });
     $("#lvHand").onclick = liveBid;
     const mobile = () => matchMedia("(max-width:860px)").matches;
-    const toggle = () => { if (mobile()) { S.sheet = S.sheet ? null : "info"; renderSheet(); } else $("#lvInfoPcBox").scrollIntoView({ behavior: "smooth", block: "start" }); };
+    const toggle = () => { if (mobile()) { S.sheet = S.sheet ? null : "info"; renderSheet(); } else if (!matchMedia("(min-width:1200px)").matches) $("#lvInfoPcBox").scrollIntoView({ behavior: "smooth", block: "start" }); };
+    // 모바일: 상세를 아래로 내리면 영상을 작게 줄여 상세를 넓게 보여 줌
+    $("#lvSheetBody").addEventListener("scroll", (e) => { const y = e.target.scrollTop, L = $(".lvp"); if (!S.sheet) return; if (y > 40) L.classList.add("mini"); else if (y < 6) L.classList.remove("mini"); }, { passive: true });
     $("#lvCur").onclick = toggle;
     $("#lvCur").onkeydown = (e) => { if (e.key === "Enter") toggle(); };
     $$("#lvSheet [data-tab]").forEach((b) => (b.onclick = () => { S.sheet = b.dataset.tab; renderSheet(); }));
@@ -651,8 +657,10 @@ function updateLive() {
   const fkey = want || `off:${!!lv.on}:${lv.at || ""}`;
   if (fr.dataset.src !== fkey) {
     fr.dataset.src = fkey;
-    fr.innerHTML = want ? `<iframe src="${esc(want)}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen title="라이브 방송"></iframe>`
+    fr.innerHTML = want ? `<iframe src="${esc(ytEmbedUrl(want))}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen title="라이브 방송"></iframe>`
       : `<div class="off"><b>${lv.on ? "방송 화면을 준비하고 있어요" : "라이브 방송 전이에요"}</b><span>${lv.on ? "잠시만 기다려 주세요." : `${esc(liveWhen(lv.at))}에 시작해요.<br>시작하면 이 화면에서 바로 볼 수 있어요.`}</span></div>`;
+    if (S.keepStop) S.keepStop();
+    S.keepStop = want ? keepLive($("iframe", fr)) : null;
   }
   $("#lvBadges").innerHTML = lv.on ? `<span>LIVE</span>${S.me?.isAdmin ? `<em>👀 ${lv.viewers || 0}명 시청 중</em>` : ""}` : "";
   // 마감 카운트다운 5·4·3·2·1 크게
@@ -717,7 +725,7 @@ function renderLiveInfo(lv) {
     paintInfo();
   }
   const osig = JSON.stringify([lv.queue, it && it.id]);
-  if (S.lvOrderSig !== osig) { S.lvOrderSig = osig; $("#lvOrderPc").innerHTML = orderHtml(lv); if (S.sheet === "order") renderSheet(); }
+  if (S.lvOrderSig !== osig) { S.lvOrderSig = osig; $("#lvOrderPc").innerHTML = orderHtml(lv); $("#lvOrderMid").innerHTML = orderHtml(lv); if (S.sheet === "order") renderSheet(); }
 }
 function paintInfo() {
   const lv = S.live || {};
@@ -728,6 +736,7 @@ function renderSheet() {
   const sh = $("#lvSheet"); if (!sh) return;
   const open = !!S.sheet;
   sh.classList.toggle("hidden", !open); $("#lvMsgs").classList.toggle("hidden", open);
+  if (!open) $(".lvp")?.classList.remove("mini");
   const more = $("#lvCur .lvp-more"); if (more) more.textContent = open ? "접기 ▴" : "상세 ▾";
   if (!open) { const box = $("#lvMsgs"); box.scrollTop = box.scrollHeight; return; }
   $$("#lvSheet [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.sheet));
