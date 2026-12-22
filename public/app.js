@@ -233,9 +233,10 @@ function renderList(app) {
     $(".bslot", c).innerHTML = badge(it, s, true); // 목록에서는 라이브 딱지 생략 (위 예고 카드에 있음)
     const stamp = $(".stamp", c); stamp.classList.toggle("hidden", !s.closed); stamp.classList.toggle("gray", !s.sold);
     stamp.firstElementChild.textContent = s.sold ? "낙찰완료" : "유찰";
-    $(".plabel", c).textContent = s.pre ? "경매 시작 전" : s.closed ? (s.sold ? "낙찰가" : "시작가") : it.top ? "현재 최고가" : "시작가";
+    $(".plabel", c).textContent = s.pre ? "" : s.closed ? (s.sold ? "낙찰가" : "시작가") : it.top ? "현재 최고가" : "시작가";
+    $(".plabel", c).classList.toggle("hidden", s.pre);
     const pe = $(".price", c), p = it.top ? it.top.amount : it.start;
-    pe.textContent = s.pre ? (wishOpen() ? "희망가 받는 중" : "곧 시작해요") : won(p);
+    pe.textContent = s.pre ? preStartText(it) : won(p);
     pe.classList.toggle("pre", s.pre);
     if (!s.pre) flashIfChanged(pe, "l:" + it.id, p);
     $(".cnt", c).textContent = s.pre ? `관심 ${it.wishCount}명` : `입찰 ${it.bidCount}건`;
@@ -312,6 +313,13 @@ function schedBanner() {
 }
 // 경매 기간: 2026.12.28(월) ~ 12.31(목)
 // 끝나는 날 = 일반 물품 마감 시각과 라이브 방송일 중 가장 늦은 날
+// 경매 시작 전 카드 가격 자리: 시작가가 있으면 "30,000원부터 시작", 0이면 "12월 28일 공개 예정"
+function preStartText(it) {
+  if (it.start > 0) return `${won(it.start)}부터 시작`;
+  const at = S.schedule.startAt;
+  if (!at) return "시작가 공개 예정";
+  const d = new Date(at); return `${d.getMonth() + 1}월 ${d.getDate()}일 공개 예정`;
+}
 function periodText(startAt) {
   const day = (ms, y) => { const d = new Date(ms); return `${y ? d.getFullYear() + "." : ""}${pad(d.getMonth() + 1)}.${pad(d.getDate())}(${"일월화수목금토"[d.getDay()]})`; };
   const ends = S.items.filter((i) => !i.live && i.endAt).map((i) => i.endAt);
