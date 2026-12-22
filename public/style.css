@@ -907,3 +907,34 @@ a.btn.lv-go2,a.btn.lv-go2:visited{color:#fff;text-decoration:none;margin-top:12p
 /* 모바일: 배너 제목·카드 시작가 줄바꿈 정리 */
 .sched-c .sc-t{word-break:keep-all}
 @media (max-width:560px){.sched-c .sc-t{font-size:17px}.price.pre{font-size:14.5px;white-space:nowrap;letter-spacing:-.2px}}
+/* 온라인 | 라이브 한 박스 */
+.lv-promo.lv-dual{gap:14px;padding:22px 20px 24px}
+.dual-t{font-size:24px;font-weight:900;word-break:keep-all}
+.dual-row{display:grid;grid-template-columns:1fr 1fr;width:100%;align-items:stretch}
+.dual-c{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:6px 14px}
+.dual-c+.dual-c{border-left:2px dashed rgba(255,255,255,.35)}
+.lv-k.k-web{background:rgba(255,255,255,.16)}
+.dual-dd{display:flex;align-items:baseline;gap:8px;line-height:1.1}
+.dual-dd span{font-size:22px;font-weight:800}
+.dual-dd em{font-style:normal;font-size:44px;font-weight:900;color:#ffe08a}
+.lv-dual .lvb-cd b{font-size:36px}
+.lv-dual .lvb-cd .lbl{font-size:20px}
+@media (max-width:700px){
+  .dual-row{grid-template-columns:1fr;gap:4px}
+  .dual-c{padding:12px 6px}
+  .dual-c+.dual-c{border-left:0;border-top:2px dashed rgba(255,255,255,.35)}
+  .dual-t{font-size:17px}
+  .dual-dd span{font-size:16px}
+  .dual-dd em{font-size:30px}
+  .lv-dual .lvb-cd b{font-size:28px}
+  .lv-dual .lvb-cd .lbl{font-size:16px}
+}
+.lv-dual .lv-k{font-size:15px;padding:4px 14px}
+/* 모바일 합친 박스: 점선 위아래·박스 위아래 여백을 똑같이 */
+@media (max-width:700px){
+  .lv-promo.lv-dual{padding:20px 14px;gap:14px}
+  .dual-row{gap:0}
+  .dual-c{padding:20px 6px}
+  .dual-c:first-child{padding-top:0}
+  .dual-c:last-child{padding-bottom:4px}
+}
