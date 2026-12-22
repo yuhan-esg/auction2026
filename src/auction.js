@@ -13,7 +13,7 @@ const json = (data, status = 200, headers = {}) =>
   });
 const err = (status, message, extra = {}) => json({ error: message, ...extra }, status);
 
-const maskEmp = (e) => (e ? String(e).slice(0, 2) + "**" + String(e).slice(4) : "");
+const maskEmp = (e) => (e ? "**" + String(e).slice(-4) : ""); // 사번 뒤 4자리만 보임 (전체 사번은 관리자 낙찰 명단에서)
 const maskPhone = (p) => {
   const d = String(p || "").replace(/\D/g, "");
   return d.length >= 10 ? d.slice(0, 3) + "-****-" + d.slice(-4) : "";
@@ -505,7 +505,7 @@ export class Auction extends DurableObject {
     const queue = rows.map((it) => {
       const top = this.topBid(it.id, it.end_at);
       return { id: it.id, name: it.name, imgVer: it.img_ver || 0, start: it.start_price, step: it.step, state: it.live_state || "wait",
-        final: it.live_state === "sold" && top ? top.amount : null, winner: it.live_state === "sold" && top ? (admin ? top.emp : maskEmp(top.emp)) : null };
+        final: it.live_state === "sold" && top ? top.amount : null, winner: it.live_state === "sold" && top ? maskEmp(top.emp) : null };
     });
     let item = null;
     const cur = rt.itemId ? rows.find((r) => r.id === rt.itemId) : null;
@@ -514,7 +514,7 @@ export class Auction extends DurableObject {
       const cnt = this.first(`SELECT COUNT(*) AS c FROM bids WHERE item_id=?`, cur.id).c;
       item = { id: cur.id, name: cur.name, donor: admin ? cur.donor : "", imgVer: cur.img_ver || 0, start: cur.start_price, step: cur.step, ask: this.liveAsk(cur, top), bidCount: cnt,
         state: cur.live_state || "wait", index: rows.indexOf(cur) + 1, total: rows.length,
-        top: top ? { amount: top.amount, pid: top.pid, emp: admin ? top.emp : maskEmp(top.emp), at: top.at } : null };
+        top: top ? { amount: top.amount, pid: top.pid, emp: maskEmp(top.emp), at: top.at } : null };
     }
     const next = this.pickNext(rows, rt.itemId);
     return { at, url, embed: liveEmbed(url), on: !!rt.on, phase: cur ? rt.phase : "idle", cdEnd: rt.phase === "countdown" ? rt.cdEnd : null, now,
@@ -535,8 +535,8 @@ export class Auction extends DurableObject {
   }
   // 채팅
   chatOut(r, admin) {
-    const who = r.kind === "ann" ? "매니저" : r.kind === "sys" ? "" : admin ? r.emp : maskEmp(r.emp);
-    return { id: r.id, at: r.at, kind: r.kind, tone: r.tone || null, text: r.text, who, amount: r.amount, mine: r.pid || null, ...(admin ? { emp: r.emp } : {}) };
+    const who = r.kind === "ann" ? "매니저" : r.kind === "sys" ? "" : maskEmp(r.emp); // 매니저 화면도 가림
+    return { id: r.id, at: r.at, kind: r.kind, tone: r.tone || null, text: r.text, who, amount: r.amount, mine: r.pid || null };
   }
   chatRecent(admin) {
     return this.all(`SELECT * FROM chat WHERE del=0 ORDER BY id DESC LIMIT 80`).reverse().map((r) => this.chatOut(r, admin));
@@ -1012,7 +1012,9 @@ export class Auction extends DurableObject {
         const t = int((await body()).endAt);
         if (!(t > 0)) return err(400, "종료 시각을 확인해 주세요.");
         const reopen = t > Date.now();
-        this.run(reopen ? `UPDATE items SET end_at=?, base_end_at=?, settled_at=NULL, winner_bid_id=NULL` : `UPDATE items SET end_at=?, base_end_at=?`, t, t);
+        // 라이브 품목은 방송으로 마감하므로 건드리지 않음 (예전 버전에서 바뀐 것도 되돌림)
+        this.run(reopen ? `UPDATE items SET end_at=?, base_end_at=?, settled_at=NULL, winner_bid_id=NULL WHERE COALESCE(is_live,0)=0` : `UPDATE items SET end_at=?, base_end_at=? WHERE COALESCE(is_live,0)=0`, t, t);
+        this.run(`UPDATE items SET end_at=?, base_end_at=? WHERE COALESCE(is_live,0)=1 AND end_at<>? AND COALESCE(live_state,'wait') NOT IN ('sold','pass')`, LIVE_FAR, LIVE_FAR, LIVE_FAR);
         this.audit(sess, "종료 시각 일괄 변경", null, new Date(t + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " "));
         await this.afterItemChange();
         return json({ ok: true });

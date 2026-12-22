@@ -802,3 +802,12 @@ body.mg-pop .admin-tag{display:none}
   .sh-b{padding-bottom:28px}
   .lvp-stage{height:calc(var(--app-h, 100dvh) - 68px)}
 }
+/* 카드 배지 두 개(라이브 + 희망가)가 겹치지 않게 나란히 */
+.bstack{position:absolute;top:10px;right:10px;left:10px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;pointer-events:none}
+.bstack .badge{position:static}
+@media (max-width:560px){.bstack{top:7px;right:7px;left:7px;gap:4px}}
+/* 카드의 '내 희망가 50,000원' 표시가 두 줄로 깨지지 않게 */
+.card .mine{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:top}
+@media (max-width:400px){.card .mine{font-size:10.5px;padding:1px 6px}}
+.mine .mw-l{font-style:normal}
+@media (max-width:400px){.card .mine .mw-l{display:none}}

@@ -185,7 +185,7 @@ function renderLogin(app) {
 function badge(it, s) {
   if (s.closed) return s.sold ? `<span class="badge b-done">낙찰완료</span>` : `<span class="badge b-none">유찰</span>`;
   if (it.live && !s.pre) return `<span class="badge b-soon">라이브</span>`;
-  if (s.pre) return (wishOpen() ? `<span class="badge b-wish">희망가 접수중</span>` : `<span class="badge b-none">경매 전</span>`) + (it.live ? `<span class="badge b-soon" style="left:10px;right:auto">라이브</span>` : "");
+  if (s.pre) { const st = wishOpen() ? `<span class="badge b-wish">희망가 접수중</span>` : `<span class="badge b-none">경매 전</span>`; return it.live ? `<span class="bstack"><span class="badge b-soon">라이브</span>${st}</span>` : st; }
   if (it.extended) return `<span class="badge b-soon">🔥 연장전</span>`;
   if (s.left < 3600e3) return `<span class="badge b-soon">마감임박</span>`;
   return `<span class="badge b-live">진행중</span>`;
@@ -241,7 +241,7 @@ function renderList(app) {
     if (!s.pre) flashIfChanged(pe, "l:" + it.id, p);
     $(".cnt", c).textContent = s.pre ? `관심 ${it.wishCount}명` : `입찰 ${it.bidCount}건`;
     const cd = $(".cd", c); cd.dataset.end = it.endAt; updateCd(cd);
-    $(".tagslot", c).innerHTML = s.pre ? (s.myWish ? `<span class="mine">내 희망가 ${won(s.myWish)}</span>` : "") : s.mineTop ? `<span class="mine">${s.closed ? "내가 낙찰" : "내가 최고가"}</span>` : s.mineIn && !s.closed ? `<span class="mine out">더 높은 입찰 발생</span>` : "";
+    $(".tagslot", c).innerHTML = s.pre ? (s.myWish ? `<span class="mine"><i class="mw-l">내 희망가 </i>${won(s.myWish)}</span>` : "") : s.mineTop ? `<span class="mine">${s.closed ? "내가 낙찰" : "내가 최고가"}</span>` : s.mineIn && !s.closed ? `<span class="mine out">더 높은 입찰 발생</span>` : "";
   }
 }
 function flashIfChanged(el, key, v) {
@@ -353,8 +353,8 @@ function renderItem(app, id) {
   $(".dimg .bslot").innerHTML = badge(it, s);
   $("#dplabel").textContent = s.closed ? (s.sold ? "낙찰가" : "유찰") : it.top ? "현재 최고가" : "시작가";
   const p = it.top ? it.top.amount : it.start;
-  $("#dprice").textContent = s.pre && !it.top && !it.start ? "추후 공개" : won(p); flashIfChanged($("#dprice"), "d:" + it.id, p);
-  $("#dstart").textContent = s.pre && !it.start ? "추후 공개" : won(it.start); 
+  $("#dprice").textContent = s.pre && !it.top && !it.start ? "추후 공개" : it.live && !it.top && !it.start ? "미정" : won(p); flashIfChanged($("#dprice"), "d:" + it.id, p);
+  $("#dstart").textContent = s.pre && !it.start ? "추후 공개" : it.live && !it.start ? "미정" : won(it.start); 
   $("#dend").innerHTML = it.extended ? `<s style="color:var(--muted)">${esc(fmtDTfull(it.baseEndAt))}</s> → <b style="color:var(--red)">${esc(fmtDTs(it.endAt))} 🔥연장</b>` : esc(fmtDTfull(it.endAt));
   $("#dstartRow").classList.toggle("hidden", !s.pre); $("#dstartRow2").classList.toggle("hidden", !s.pre);
   if (s.pre) $("#dstartAt").textContent = fmtDTfull(S.schedule.startAt);
@@ -562,7 +562,7 @@ function renderPromo() {
     const it = lv.item;
     const closed = it && lv.phase === "closed";
     el.innerHTML = `<div class="lv-promo on"><div class="lv-on-l">
-        <div><span class="lv-k"><i></i>지금 라이브 중</span>${S.me?.isAdmin && lv.viewers > 0 ? `<span class="lv-viewers">👀 ${lv.viewers}명 시청 중 <small>(관리자만 보여요)</small></span>` : ""}</div>
+        <div><span class="lv-k"><i></i>지금 라이브 중</span></div>
         <h3>라이브 경매가 진행 중이에요!</h3>
         ${it ? `<div class="lv-now">${thumbTag(it)}<div class="lv-now-t"><small>${closed ? "방금 끝난 물품" : "지금 경매 중"} · ${it.index}/${it.total}번째</small><b>${esc(it.name)}</b></div>
           <div class="lv-now-p"><small>${closed ? (it.state === "sold" ? "낙찰가" : "유찰") : it.top ? "현재 최고가" : it.start > 0 ? "시작가" : "첫 손들기 금액"}</small><b>${closed && it.state !== "sold" ? "-" : won(it.top ? it.top.amount : it.ask)}</b></div></div>`
@@ -662,7 +662,7 @@ function updateLive() {
     if (S.keepStop) S.keepStop();
     S.keepStop = want ? keepLive($("iframe", fr)) : null;
   }
-  $("#lvBadges").innerHTML = lv.on ? `<span>LIVE</span>${S.me?.isAdmin ? `<em>👀 ${lv.viewers || 0}명 시청 중</em>` : ""}` : "";
+  $("#lvBadges").innerHTML = lv.on ? `<span>LIVE</span>` : "";
   // 마감 카운트다운 5·4·3·2·1 크게
   const big = $("#lvCdBig"), left = lv.phase === "countdown" ? Math.ceil((lv.cdEnd - t) / 1000) : 0;
   if (lv.phase === "countdown" && left > 0) {

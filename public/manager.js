@@ -93,7 +93,7 @@ function renderBar() {
   if (el.dataset.sig === sig) return; el.dataset.sig = sig;
   el.innerHTML = it ? `<div class="nm"><small>${it.index}/${it.total} · ${esc(phaseText(lv, t))}</small><b>${esc(it.name)}</b></div>
     <div class="pr ${ph === "countdown" ? "cd" : ""}">${ph === "countdown" ? `<span class="cdn">${cdLeft}</span>` : ""}<small>${ph === "closed" ? "최종" : "최고가"}</small><b>${it.top ? won(it.top.amount) : "아직 없음"}</b><small>${it.top ? esc(it.top.emp) + " · " + it.bidCount + "회" : "다음 " + won(it.ask)}</small></div>`
-    : `<div class="nm"><b>${lv.on ? "품목 소개 전이에요" : "방송 전이에요"}</b><small>${lv.on ? `👀 ${lv.viewers}명 시청 중` : "매니저 화면에서 방송을 시작해 주세요"}</small></div>`;
+    : `<div class="nm"><b>${lv.on ? "품목 소개 전이에요" : "방송 전이에요"}</b><small>${lv.on ? "첫 품목을 소개해 주세요" : "매니저 화면에서 방송을 시작해 주세요"}</small></div>`;
 }
 
 function build() {
@@ -138,7 +138,7 @@ function render() {
   const t = now(), it = lv.item, ph = lv.phase;
   const air = $("#air"); air.textContent = lv.on ? "● 방송 중 · 매니저 모드" : "방송 전"; air.classList.toggle("off", !lv.on);
   $("#airBtn").textContent = lv.on ? "방송 종료" : "방송 시작";
-  $("#hstat").textContent = lv.on ? `👀 ${lv.viewers}명 시청` : "";
+  $("#hstat").textContent = "";
   // 순서 목록
   const L = { wait: ["대기", "s-wait"], later: ["나중에", "s-later"], sold: ["낙찰", "s-sold"], pass: ["유찰", "s-pass"] };
   const lsig = JSON.stringify([lv.queue, it && it.id, ph]);

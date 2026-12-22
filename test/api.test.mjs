@@ -97,7 +97,7 @@ test("입찰 규칙: 최소가, 최고가 중복, 종료 후 차단, 낙찰, 문
 
   const st = (await call("GET", "/api/state")).body;
   assert.equal(st.items[0].top.amount, 15000);
-  assert.equal(st.items[0].top.emp, "22**22", "사번 가림");
+  assert.equal(st.items[0].top.emp, "**2222", "사번 뒤 4자리만");
   assert.equal(st.items[0].minNext, 16000);
   assert.ok(!JSON.stringify(st).includes("0103333"), "공개 상태에 전화번호 없음");
 
@@ -385,7 +385,7 @@ test("라이브 경매: 등록, 순서, 손들기, 동시 손들기, 카운트�
   assert.equal((await u2("POST", "/api/live/chat", { text: "가".repeat(51) })).status, 400);
   const msgs = (await call("GET", "/api/live/chat")).body.msgs;
   const mine = msgs.find((m) => m.text === "와 귀엽다");
-  assert.equal(mine.who, "11**11"); assert.equal(mine.emp, undefined);
+  assert.equal(mine.who, "**1111"); assert.equal(mine.emp, undefined);
   assert.ok(msgs.some((m) => m.kind === "sys" && /40,000원에 낙찰/.test(m.text)));
   await admin("POST", "/live", { a: "mute", id: mine.id });
   await sleep(2100);
@@ -483,4 +483,36 @@ test("새로 추가한 라이브 품목은 라이브 묶음 끝에, 기부자 �
   assert.equal((await call("GET", "/api/items/" + st.items[0].id)).body.item.donor, "");
   const ov = (await admin("GET", "/overview")).body;
   assert.equal(ov.items.find((x) => x.name === "라이브1").donor, "홍길동");
+});
+
+test("종료 시각 일괄 변경은 라이브 품목을 건드리지 않음", async () => {
+  const { admin } = setup();
+  const web = (await admin("POST", "/items", { no: 1, name: "일반", start: 1000, step: 100, endAt: Date.now() + 86400e3 })).body;
+  const live = (await admin("POST", "/items", { no: 2, name: "라이브", start: 0, step: 10000, live: true })).body;
+  const t = Date.UTC(2026, 11, 31, 9, 0);
+  assert.equal((await admin("POST", "/bulk-end", { endAt: t })).status, 200);
+  const ov = (await admin("GET", "/overview")).body;
+  assert.equal(ov.items.find((i) => i.id === web.id).endAt, t);
+  assert.ok(ov.items.find((i) => i.id === live.id).endAt > t);
+});
+
+test("매니저 화면도 사번 뒤 4자리만, 낙찰 명단에는 전체 사번", async () => {
+  const { admin, login } = setup();
+  const a = (await admin("POST", "/items", { no: 1, name: "라이브A", start: 0, step: 10000, live: true })).body.id;
+  const u = await login("240022");
+  await admin("POST", "/live", { a: "onair", on: true }); await admin("POST", "/live", { a: "next" }); await admin("POST", "/live", { a: "open" });
+  assert.equal((await u("POST", "/api/live/bid", { itemId: a, amount: 10000 })).status, 200);
+  const lv = (await admin("GET", "/live")).body;
+  assert.equal(lv.live.item.top.emp, "**0022");
+  assert.ok(lv.msgs.filter((m) => m.kind === "bid").every((m) => m.who === "**0022" && m.emp === undefined));
+  await admin("POST", "/live", { a: "countdown" });
+  await new Promise((r) => setTimeout(r, 5600));
+  await admin("POST", "/live", { a: "tick" }).catch(() => {});
+  const roster = (await admin("GET", "/roster")).body.rows;
+  const won = roster.find((r) => r.state === "won");
+  assert.ok(won, JSON.stringify(roster));
+  assert.equal(won.emp, "240022");
+  // 일괄 변경을 눌러도 이미 낙찰된 라이브 품목은 다시 열리지 않음
+  await admin("POST", "/bulk-end", { endAt: Date.now() + 86400e3 });
+  assert.equal((await admin("GET", "/roster")).body.rows.find((r) => r.item && r.item.id === a).state, "won");
 });
