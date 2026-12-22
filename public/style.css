@@ -836,3 +836,19 @@ body.mg-pop .admin-tag{display:none}
 .cname .nl{display:inline-block;max-width:100%}
 .hero #livePromo,.hero #notice,.hero .filters{text-align:left}
 .hero p,.sched-c .sc-s{word-break:keep-all}
+/* 희망가 배너: 세 줄 크게, 줄 간격 고르게, 위아래 여백 같게 */
+.sched.sched-c{gap:12px;padding:28px 20px;justify-content:center}
+.sched-c>*{margin:0!important;line-height:1.25;display:flex;align-items:center;justify-content:center}
+.sched-c .sc-t{font-size:30px}
+.sched-c .sc-dd{font-size:26px;gap:8px}
+.sched-c .sc-dd em{font-size:40px;line-height:1;margin:0}
+.sched-c .sc-date{font-size:24px}
+@media (max-width:560px){
+  .sched.sched-c{gap:8px;padding:20px 14px}
+  .sched-c .sc-t{font-size:20px}
+  .sched-c .sc-dd{font-size:18px;gap:6px}
+  .sched-c .sc-dd em{font-size:28px}
+  .sched-c .sc-date{font-size:17px}
+}
+.sched-c .sc-dd span{font-size:inherit;opacity:1;line-height:inherit}
+.sched-c .sc-dd span:last-child{margin-left:-6px}

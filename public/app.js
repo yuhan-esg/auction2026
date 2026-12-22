@@ -307,8 +307,18 @@ function schedBanner() {
   if (started()) return "";
   const dd = dday(sc.startAt);
   return `<div class="sched sched-c"><b class="sc-t">${wishOpen() ? "🎁 지금은 희망가 접수 기간이에요" : "⏳ 희망가 접수가 끝났어요"}</b>
-    <div class="sc-dd">${dd === "D-DAY" ? "오늘 경매가 시작돼요!" : `경매 시작까지 <em>${dd}</em>!`}</div>
-    <div class="sc-date">${fmtDTfull(sc.startAt)}</div></div>`;
+    <div class="sc-dd">${dd === "D-DAY" ? "오늘 경매가 시작돼요!" : `<span>경매 시작까지</span><em>${dd}</em><span>!</span>`}</div>
+    <div class="sc-date">${periodText(sc.startAt)}</div></div>`;
+}
+// 경매 기간: 2026.12.28(월) ~ 12.31(목)
+// 끝나는 날 = 일반 물품 마감 시각과 라이브 방송일 중 가장 늦은 날
+function periodText(startAt) {
+  const day = (ms, y) => { const d = new Date(ms); return `${y ? d.getFullYear() + "." : ""}${pad(d.getMonth() + 1)}.${pad(d.getDate())}(${"일월화수목금토"[d.getDay()]})`; };
+  const ends = S.items.filter((i) => !i.live && i.endAt).map((i) => i.endAt);
+  if (S.live && S.live.at) ends.push(S.live.at);
+  const end = ends.length ? Math.max(...ends) : 0;
+  const sameDay = end && new Date(end).toDateString() === new Date(startAt).toDateString();
+  return end > startAt && !sameDay ? `${day(startAt, true)} ~ ${day(end)}` : day(startAt, true);
 }
 function updateCd(el) {
   if (el.dataset.start) { const l = Number(el.dataset.start) - now(); el.textContent = l > 0 ? countdown(l) + " 남음" : "시작!"; return; }
