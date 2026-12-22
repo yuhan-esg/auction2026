@@ -131,7 +131,7 @@ function buildItems() {
   <div class="panel" style="margin-top:16px">
     <div class="row" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">등록된 물품</h3>
       <div class="row"><input class="t" type="datetime-local" id="bulkEnd" style="width:auto;padding:6px 9px;font-size:13px"><button class="btn ghost sm" id="bulkBtn">전체 종료 시각 일괄 변경</button></div></div>
-    <div class="tscroll"><table class="t"><thead><tr><th>순서</th><th>사진</th><th>물품명</th><th>희망가</th><th>시작가</th><th>현재가</th><th>입찰</th><th>종료</th><th>상태</th><th></th></tr></thead><tbody id="itbody"></tbody></table></div>
+    <div class="tscroll"><table class="t"><thead><tr><th>순서</th><th>사진</th><th>물품명</th><th>관심</th><th>시작가</th><th>현재가</th><th>입찰</th><th>종료</th><th>상태</th><th></th></tr></thead><tbody id="itbody"></tbody></table></div>
   </div>`);
   $("#s_iconf").addEventListener("change", async (e) => {
     const f = e.target.files[0]; if (!f) return;
@@ -309,7 +309,7 @@ function refreshItems() {
     <td style="white-space:nowrap"><button class="btn ghost sm" data-mu="${i}" ${i && !!its[i - 1].live === !!it.live ? "" : "disabled"} aria-label="위로">▲</button> <button class="btn ghost sm" data-md="${i}" ${i < its.length - 1 && !!its[i + 1].live === !!it.live ? "" : "disabled"} aria-label="아래로">▼</button></td>
     <td>${imgUrl(it) ? `<img src="${imgUrl(it)}" alt="" style="width:48px;height:36px;object-fit:cover;border-radius:5px;display:block">` : "-"}</td>
     <td>${esc(it.name)}</td>
-    <td class="num">${it.wish.count ? `<button class="btn ghost sm" data-w="${esc(it.id)}" title="중앙값 ${won(it.wish.median)} · 최저 ${won(it.wish.min)} · 최고 ${won(it.wish.max)}">${it.wish.count}명 · 평균 ${won(it.wish.avg)}</button>` : `<span style="color:var(--muted)">-</span>`}</td>
+    <td class="num">${it.wish.count ? `<button class="btn ghost sm" data-w="${esc(it.id)}" ${it.wish.priced ? `title="희망가 ${it.wish.priced}명 · 중앙값 ${won(it.wish.median)} · 최저 ${won(it.wish.min)} · 최고 ${won(it.wish.max)}"` : ""}>♥ ${it.wish.count}명${it.wish.priced ? ` · 평균 ${won(it.wish.avg)}` : ""}</button>` : `<span style="color:var(--muted)">-</span>`}</td>
     <td class="num">${it.start ? won(it.start) : `<span style="color:var(--red)">미정</span>`}</td><td class="num">${it.top ? won(it.top.amount) : "-"}</td>
     <td class="num">${it.bidCount}</td><td class="num">${it.live ? `<span class="st st-won">라이브</span>` : fmtDT(it.endAt)}</td><td>${statusText(it)}</td>
     <td style="white-space:nowrap"><button class="btn ghost sm" data-b="${esc(it.id)}">입찰내역</button> <button class="btn ghost sm" data-e="${esc(it.id)}">수정</button> <button class="btn ghost sm" data-d="${esc(it.id)}" style="color:var(--red)">삭제</button></td></tr>`).join("");
@@ -333,10 +333,10 @@ async function showWishes(id) {
   const it = A.ov.items.find((x) => x.id === id), w = it.wish;
   const { wishes } = await api(`/api/admin/items/${id}/wishes`);
   const m = document.createElement("div"); m.className = "modal";
-  m.innerHTML = `<div class="mbox" style="max-width:560px"><h3>No.${esc(it.no)} ${esc(it.name)} · 희망가 ${w.count}명</h3>
-    <div class="stats" style="margin:8px 0 12px"><div class="stat"><b>${won(w.avg)}</b><span>평균</span></div><div class="stat"><b>${won(w.median)}</b><span>중앙값</span></div><div class="stat"><b>${won(w.min)}</b><span>최저</span></div><div class="stat"><b>${won(w.max)}</b><span>최고</span></div></div>
-    <div class="tscroll" style="max-height:45vh;overflow:auto;margin-bottom:12px"><table class="t"><thead><tr><th>사번</th><th>희망가</th><th>남긴 시각</th></tr></thead><tbody>
-    ${wishes.map((x) => `<tr><td class="num">${esc(x.emp)}</td><td class="num"><b>${won(x.amount)}</b></td><td class="num">${fmtDTs(x.at)}</td></tr>`).join("")}</tbody></table></div>
+  m.innerHTML = `<div class="mbox" style="max-width:560px"><h3>No.${esc(it.no)} ${esc(it.name)} · ♥ 관심 ${w.count}명</h3>
+    ${w.priced ? `<p style="font-size:13px;color:var(--muted);margin:4px 0 0">예전에 금액을 남긴 ${w.priced}명 기준</p><div class="stats" style="margin:8px 0 12px"><div class="stat"><b>${won(w.avg)}</b><span>평균</span></div><div class="stat"><b>${won(w.median)}</b><span>중앙값</span></div><div class="stat"><b>${won(w.min)}</b><span>최저</span></div><div class="stat"><b>${won(w.max)}</b><span>최고</span></div></div>` : ""}
+    <div class="tscroll" style="max-height:45vh;overflow:auto;margin-bottom:12px"><table class="t"><thead><tr><th>사번</th><th>희망가</th><th>누른 시각</th></tr></thead><tbody>
+    ${wishes.map((x) => `<tr><td class="num">${esc(x.emp)}</td><td class="num"><b>${x.amount ? won(x.amount) : "♥ 관심"}</b></td><td class="num">${fmtDTs(x.at)}</td></tr>`).join("")}</tbody></table></div>
     <p style="font-size:12px;color:var(--muted);margin:0 0 12px">시작가는 ‘수정’에서 직접 넣어 주세요.<br>터무니없는 금액이 섞여 있으면 평균보다 <b>중앙값</b>이 더 믿을 만해요.</p>
     <div class="row"><button class="btn ghost" data-close>닫기</button><button class="btn" data-edit>이 물품 시작가 수정</button></div></div>`;
   m.addEventListener("click", (e) => {

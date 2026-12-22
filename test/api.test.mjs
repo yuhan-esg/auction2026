@@ -216,7 +216,7 @@ test("희망가: 시작 전에만, 1인 1개 수정/취소, 금액 비공개, �
   assert.equal(pub.schedule.wishOpen, true); assert.equal(pub.schedule.started, false);
   assert.deepEqual((await a("GET", "/api/my")).body.wishes, { [id]: 40000 });
   const w = (await admin("GET", "/overview")).body.items[0].wish;
-  assert.deepEqual(w, { count: 3, avg: 3020000, median: 40000, min: 20000, max: 9000000 });
+  assert.deepEqual(w, { count: 3, priced: 3, avg: 3020000, median: 40000, min: 20000, max: 9000000 });
   await sleep(1001);
   await c("POST", "/api/wish", { itemId: id, amount: null });
   assert.equal((await admin("GET", "/overview")).body.items[0].wish.count, 2, "취소");
@@ -515,4 +515,19 @@ test("매니저 화면도 사번 뒤 4자리만, 낙찰 명단에는 전체 사�
   // 일괄 변경을 눌러도 이미 낙찰된 라이브 품목은 다시 열리지 않음
   await admin("POST", "/bulk-end", { endAt: Date.now() + 86400e3 });
   assert.equal((await admin("GET", "/roster")).body.rows.find((r) => r.item && r.item.id === a).state, "won");
+});
+
+test("♥ 관심 있어요: 누르고 취소, 관리자 집계", async () => {
+  const { admin, login } = setup();
+  await admin("PUT", "/schedule", { startAt: Date.now() + 86400e3 });
+  const id = (await admin("POST", "/items", { no: 1, name: "A", start: 0, step: 1000, endAt: Date.now() + 2 * 86400e3 })).body.id;
+  const u = await login("240022"), v = await login("231111");
+  assert.equal((await u("POST", "/api/wish", { itemId: id, like: true })).status, 200);
+  assert.equal((await v("POST", "/api/wish", { itemId: id, amount: 50000 })).status, 200);
+  let w = (await admin("GET", "/overview")).body.items[0].wish;
+  assert.equal(w.count, 2); assert.equal(w.priced, 1); assert.equal(w.avg, 50000);
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.equal((await u("POST", "/api/wish", { itemId: id, like: false })).status, 200);
+  w = (await admin("GET", "/overview")).body.items[0].wish;
+  assert.equal(w.count, 1);
 });

@@ -453,7 +453,9 @@ export class Auction extends DurableObject {
     if (!it) return err(404, "물품을 찾을 수 없습니다.");
     if (!this.schedule().wishOpen) return err(409, "희망가 접수 기간이 아닙니다.", { code: "wish_closed" });
     if (this.limited("wish:" + s.token, 1, 1000)) return err(429, "너무 빨리 누르셨어요. 1초 뒤에 다시 해 주세요.");
-    if (b.amount === null || b.amount === 0) {
+    if (b.like === true) { // ♥ 관심 있어요 (금액 없이 관심만 표시, 예전에 남긴 희망가는 그대로 유지)
+      this.run(`INSERT INTO wishes(item_id,pid,emp,amount,at) VALUES(?,?,?,0,?) ON CONFLICT(item_id,pid) DO NOTHING`, it.id, s.pid, s.emp, Date.now());
+    } else if (b.like === false || b.amount === null || b.amount === 0) {
       this.run(`DELETE FROM wishes WHERE item_id=? AND pid=?`, it.id, s.pid);
     } else {
       const amount = int(b.amount);
@@ -833,9 +835,10 @@ export class Auction extends DurableObject {
       const s = this.summary(it, now);
       s.donor = it.donor;
       const top = this.topBid(it.id, it.end_at);
-      const ws = this.all(`SELECT amount FROM wishes WHERE item_id=? ORDER BY amount`, it.id).map((r) => r.amount);
+      const all = this.all(`SELECT amount FROM wishes WHERE item_id=? ORDER BY amount`, it.id).map((r) => r.amount);
+      const ws = all.filter((a) => a > 0); // 평균 등은 금액을 남긴 사람만
       const med = ws.length ? (ws.length % 2 ? ws[(ws.length - 1) / 2] : Math.round((ws[ws.length / 2 - 1] + ws[ws.length / 2]) / 2)) : null;
-      const wish = ws.length ? { count: ws.length, avg: Math.round(ws.reduce((a, b) => a + b, 0) / ws.length), median: med, min: ws[0], max: ws[ws.length - 1] } : { count: 0 };
+      const wish = ws.length ? { count: all.length, priced: ws.length, avg: Math.round(ws.reduce((a, b) => a + b, 0) / ws.length), median: med, min: ws[0], max: ws[ws.length - 1] } : { count: all.length, priced: 0 };
       return { ...s, wish, settledAt: it.settled_at,
         winner: s.status === "sold" && top ? { emp: top.emp, phone: fmtPhone(top.phone), amount: top.amount, at: top.at } : null,
         leader: top ? { emp: top.emp, phone: fmtPhone(top.phone), amount: top.amount } : null };
@@ -1198,7 +1201,7 @@ export class Auction extends DurableObject {
       rows = [["번호", "사번", "휴대폰", "물품명", "상태", "낙찰가/현재가", "내 최고 입찰가"]];
       this.roster().forEach((r, i) => rows.push([i + 1, r.emp, r.phone, r.item ? r.item.name : "", L[r.state], r.amount ?? "", r.mine ?? ""]));
     } else if (type === "wishes") {
-      rows = [["번호", "물품명", "사번", "희망가", "등록시각(KST)"]];
+      rows = [["번호", "물품명", "사번", "희망가(0은 관심만)", "등록시각(KST)"]];
       for (const r of this.all(`SELECT i.no,i.name,w.emp,w.amount,w.at FROM wishes w JOIN items i ON i.id=w.item_id ORDER BY i.no, w.amount DESC`))
         rows.push([r.no, r.name, r.emp, r.amount, dt(r.at)]);
     } else if (type === "participants") {

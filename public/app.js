@@ -34,7 +34,7 @@ function st(it) {
   const mineTop = !!(S.me && it.top && it.top.pid === S.me.pid);
   const mineIn = !!(S.me && S.myItems && S.myItems.has(it.id));
   const pre = !started() && !closed;
-  return { left, closed, sold: !!it.top, mineTop, mineIn, pre, myWish: S.myWishes[it.id] || null };
+  return { left, closed, sold: !!it.top, mineTop, mineIn, pre, myWish: S.myWishes[it.id] || null, liked: it.id in S.myWishes };
 }
 
 /* ---------------- boot ---------------- */
@@ -184,7 +184,7 @@ function renderLogin(app) {
 function badge(it, s, card = false) {
   if (s.closed) return s.sold ? `<span class="badge b-done">낙찰완료</span>` : `<span class="badge b-none">유찰</span>`;
   if (it.live && !s.pre) return `<span class="badge b-soon">라이브</span>`;
-  if (s.pre) { const st = wishOpen() ? `<span class="badge b-wish">희망가 접수중</span>` : `<span class="badge b-none">경매 전</span>`; return it.live && !card ? `<span class="bstack"><span class="badge b-soon">라이브</span>${st}</span>` : st; }
+  if (s.pre) { const st = wishOpen() ? `<span class="badge b-wish">관심 등록 중</span>` : `<span class="badge b-none">경매 전</span>`; return it.live && !card ? `<span class="bstack"><span class="badge b-soon">라이브</span>${st}</span>` : st; }
   if (it.extended) return `<span class="badge b-soon">🔥 연장전</span>`;
   if (s.left < 3600e3) return `<span class="badge b-soon">마감임박</span>`;
   return `<span class="badge b-live">진행중</span>`;
@@ -204,13 +204,13 @@ function renderList(app) {
   const total = S.items.reduce((a, it) => a + (it.top ? it.top.amount : 0), 0);
   const bids = rows.reduce((a, [it]) => a + it.bidCount, 0);
   const myTop = rows.filter(([, s]) => s.mineTop).length;
-  if ($("#stats")) $("#stats").innerHTML = `<div class="stat"><b>${rows.length}</b><span>전체 물품</span></div>${started() ? `<div class="stat"><b>${live}</b><span>진행중</span></div>` : `<div class="stat"><b>${rows.filter(([, s]) => s.myWish).length}</b><span>내가 희망가 남긴 물품</span></div>`}${S.me?.isAdmin ? `<div class="stat"><b>${bids}</b><span>총 입찰</span></div>` : ""}<div class="stat"><b>${total.toLocaleString("ko-KR")}</b><span>현재 모금액(원)</span></div>${myTop ? `<div class="stat hl"><b>${myTop}</b><span>내가 최고가인 물품</span></div>` : ""}`;
-  const F = started() ? [["all", "전체"], ["live", "진행중"], ["mine", "내 입찰"], ["done", "종료"]] : [["all", "전체"], ["mine", "내 희망가"]];
+  if ($("#stats")) $("#stats").innerHTML = `<div class="stat"><b>${rows.length}</b><span>전체 물품</span></div>${started() ? `<div class="stat"><b>${live}</b><span>진행중</span></div>` : `<div class="stat"><b>${rows.filter(([, s]) => s.liked).length}</b><span>내가 관심 있는 물품</span></div>`}${S.me?.isAdmin ? `<div class="stat"><b>${bids}</b><span>총 입찰</span></div>` : ""}<div class="stat"><b>${total.toLocaleString("ko-KR")}</b><span>현재 모금액(원)</span></div>${myTop ? `<div class="stat hl"><b>${myTop}</b><span>내가 최고가인 물품</span></div>` : ""}`;
+  const F = started() ? [["all", "전체"], ["live", "진행중"], ["mine", "내 입찰"], ["done", "종료"]] : [["all", "전체"], ["mine", "♥ 내 관심"]];
   $("#filters").innerHTML = F.map(([k, l]) => `<button class="chip ${S.filter === k ? "on" : ""}" data-f="${k}">${l}</button>`).join("");
   $$("#filters button").forEach((b) => (b.onclick = () => { S.filter = b.dataset.f; renderList(app); }));
   const grid = $("#grid");
   if (!S.loaded) { grid.innerHTML = `<div class="center" style="grid-column:1/-1">불러오는 중…</div>`; grid.dataset.sig = ""; return; }
-  const shown = rows.filter(([, s]) => S.filter === "all" || (S.filter === "live" && !s.closed && !s.pre) || (S.filter === "done" && s.closed) || (S.filter === "mine" && (s.mineIn || s.mineTop || (s.pre && s.myWish))));
+  const shown = rows.filter(([, s]) => S.filter === "all" || (S.filter === "live" && !s.closed && !s.pre) || (S.filter === "done" && s.closed) || (S.filter === "mine" && (s.mineIn || s.mineTop || (s.pre && s.liked))));
   if (!rows.length || !shown.length) {
     grid.dataset.sig = "";
     grid.innerHTML = `<div class="center" style="grid-column:1/-1">${rows.length ? "해당하는 물품이 없습니다." : "아직 등록된 물품이 없습니다."}</div>`;
@@ -241,7 +241,7 @@ function renderList(app) {
     if (!s.pre) flashIfChanged(pe, "l:" + it.id, p);
     $(".cnt", c).textContent = s.pre ? `관심 ${it.wishCount}명` : `입찰 ${it.bidCount}건`;
     const cd = $(".cd", c); cd.dataset.end = it.endAt; updateCd(cd);
-    $(".tagslot", c).innerHTML = s.pre ? (s.myWish ? `<span class="mine"><i class="mw-l">내 희망가 </i>${won(s.myWish)}</span>` : "") : s.mineTop ? `<span class="mine">${s.closed ? "내가 낙찰" : "내가 최고가"}</span>` : s.mineIn && !s.closed ? `<span class="mine out">더 높은 입찰 발생</span>` : "";
+    $(".tagslot", c).innerHTML = s.pre ? (s.liked ? `<span class="mine">관심 있어요</span>` : "") : s.mineTop ? `<span class="mine">${s.closed ? "내가 낙찰" : "내가 최고가"}</span>` : s.mineIn && !s.closed ? `<span class="mine out">더 높은 입찰 발생</span>` : "";
   }
 }
 // 물품 이름이 두 줄이 될 때 낱말 덩어리 기준으로 자연스럽게 나눔
@@ -307,7 +307,7 @@ function schedBanner() {
   if (!sc.startAt) return "";
   if (started()) return "";
   const dd = dday(sc.startAt);
-  return `<div class="sched sched-c"><b class="sc-t">${wishOpen() ? "🎁 지금은 희망가 접수 기간이에요" : "⏳ 희망가 접수가 끝났어요"}</b>
+  return `<div class="sched sched-c"><b class="sc-t">${wishOpen() ? "🎁 마음에 드는 물품에 ♥를 눌러 주세요" : "⏳ 곧 경매가 시작돼요"}</b>
     <div class="sc-dd">${dd === "D-DAY" ? "오늘 경매가 시작돼요!" : `<span>경매 시작까지</span><em>${dd}</em><span>!</span>`}</div>
     <div class="sc-date">${periodText(sc.startAt)}</div></div>`;
 }
@@ -388,7 +388,7 @@ function renderItem(app, id) {
     </div></div>
     <div class="mbar" id="mbar"><div><div class="plabel" id="mlabel"></div><div class="mprice" id="mprice"></div></div><div class="spacer"></div><span class="cd" id="mcd"></span><button class="btn" id="mgo">입찰하기</button></div>`;
     $("#back").onclick = () => (location.hash = "");
-    $("#mgo").onclick = () => { $("#bidPanel").scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => ($("#amt") || $("#wamt"))?.focus({ preventScroll: true }), 400); };
+    $("#mgo").onclick = () => { if ($("#likeBtn")) return $("#likeBtn").click(); $("#bidPanel").scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => ($("#amt") || $("#wamt"))?.focus({ preventScroll: true }), 400); };
     if (window.IntersectionObserver) {
       S.panelVisible = false;
       new IntersectionObserver((es) => { S.panelVisible = es[0].isIntersecting; updateMbar(); }).observe($("#bidPanel"));
@@ -419,7 +419,7 @@ function renderItem(app, id) {
   $(".hist h3").firstChild.textContent = s.pre ? "관심 현황 " : "입찰 현황 ";
   $("#hcount").textContent = s.pre ? "" : bids ? `${bids.length}건` : "";
   if (s.pre) { // 경매 시작 전에는 입찰 기록이 있어도 금액을 보여 주지 않고 관심 인원만
-    $("#hist").innerHTML = `<li class="empty">${it.wishCount ? `<b>${it.wishCount}명</b>이 이 물품에 희망가를 남겼어요 👀` : "아직 희망가를 남긴 사람이 없어요."}</li>`;
+    $("#hist").innerHTML = `<li class="empty">${it.wishCount ? `<b>${it.wishCount}명</b>이 이 물품에 관심 있어요 👀` : "아직 관심을 누른 사람이 없어요. 첫 번째 ♥를 눌러 주세요!"}</li>`;
   } else
   $("#hist").innerHTML = !bids ? `<li class="empty">불러오는 중…</li>` : bids.length
     ? bids.map((b, i) => `<li class="${i === 0 ? "top" : ""}"><span>${i === 0 ? (s.closed ? "🏆 " : "👑 ") : ""}${S.me && b.pid === S.me.pid ? `<b>나</b> (${esc(b.emp)})` : esc(b.emp)}</span><span>${won(b.amount)}</span><span style="color:var(--muted)">${fmtDT(b.at)}</span></li>`).join("")
@@ -497,7 +497,7 @@ function updateMbar() {
   const cd = $("#mcd"); cd.dataset.end = it.endAt; updateCd(cd);
   const b = $("#mgo");
   if (it.live && !s.closed && !s.pre) { b.textContent = "라이브 보기"; b.disabled = false; b.onclick = () => (location.hash = "live"); $("#mcd").textContent = ""; delete $("#mcd").dataset.end; return; }
-  b.textContent = s.pre ? (wishOpen() ? (s.myWish ? "희망가 수정" : "희망가 남기기") : "경매 전") : s.closed ? (s.mineTop ? "♥ 낙찰" : "경매 종료") : s.mineTop ? "내가 최고가" : "입찰하기";
+  b.textContent = s.pre ? (wishOpen() ? (s.liked ? "♥ 관심 있어요" : "♡ 관심 있어요") : "경매 전") : s.closed ? (s.mineTop ? "♥ 낙찰" : "경매 종료") : s.mineTop ? "내가 최고가" : "입찰하기";
   b.disabled = s.closed || (s.pre && !wishOpen());
   if (s.pre) { $("#mlabel").textContent = "경매 시작"; $("#mprice").textContent = fmtDT(S.schedule.startAt); $("#mcd").dataset.start = S.schedule.startAt; } else delete $("#mcd").dataset.start;
 }
@@ -510,33 +510,24 @@ function raiseLabel(v) {
 }
 function renderWish(area, it, s) {
   const open = wishOpen();
-  const mode = "wish:" + open + ":" + (s.myWish || "");
+  const mode = "like:" + open + ":" + s.liked + ":" + it.wishCount;
   if (area.dataset.mode === mode) return;
   area.dataset.mode = mode;
   if (!open) {
-    area.innerHTML = `<div class="closedbox none"><b>⏳ 희망가 접수가 끝났어요</b><div style="font-size:13px;margin-top:4px;opacity:.9">${esc(fmtDTfull(S.schedule.startAt))}에 경매가 시작되면 입찰할 수 있어요.${s.myWish ? `<br>내가 남긴 희망가: ${won(s.myWish)}` : ""}</div></div>`;
+    area.innerHTML = `<div class="closedbox none"><b>⏳ 곧 경매가 시작돼요</b><div style="font-size:13px;margin-top:4px;opacity:.9">${esc(fmtDTfull(S.schedule.startAt))}에 경매가 시작되면 입찰할 수 있어요.${s.liked ? "<br>♥ 관심 표시한 물품이에요." : ""}</div></div>`;
     return;
   }
-  area.innerHTML = `<div class="wishbox">
-    <b>🎁 희망가 남기기</b>
-    <p>이 물품, 얼마면 사고 싶으세요?<br>남긴 금액은 <b>다른 사람에게 공개되지 않고</b><br>경매 시작가를 정하는 데 참고만 해요.<br>구매 약속이 아니니 부담 없이 남겨 주세요.</p>
-    ${s.myWish ? `<div class="mywish">내 희망가 <b>${won(s.myWish)}</b></div>` : ""}
-    <div class="bidbox"><input id="wamt" inputmode="numeric" autocomplete="off" placeholder="예) 30,000" aria-label="희망가" value="${s.myWish ? Number(s.myWish).toLocaleString("ko-KR") : ""}"><button class="btn" id="wbtn">${s.myWish ? "수정하기" : "남기기"}</button></div>
-    ${s.myWish ? `<button class="btn ghost sm" id="wdel" style="margin-top:8px">희망가 취소</button>` : ""}
-    <div class="msg" id="wmsg"></div></div>`;
-  const w = $("#wamt");
-  w.addEventListener("input", () => { const d = digits(w.value); w.value = d ? Number(d).toLocaleString("ko-KR") : ""; });
-  w.addEventListener("keydown", (e) => { if (e.key === "Enter") $("#wbtn").click(); });
-  const send = async (amount) => {
-    const m = $("#wmsg");
+  area.innerHTML = `<div class="likebox ${s.liked ? "on" : ""}">
+    <button class="likebtn" id="likeBtn" aria-pressed="${s.liked}"><span class="hrt">${s.liked ? "♥" : "♡"}</span><span>${s.liked ? "관심 있어요!" : "이 물품에 관심 있어요!"}</span></button>
+    <p>${s.liked ? "경매가 시작되면 ‘♥ 내 관심’에서 바로 찾을 수 있어요.<br>다시 누르면 취소돼요." : "누가 눌렀는지는 공개되지 않고, 관심 인원만 보여요."}</p></div>`;
+  $("#likeBtn").onclick = async () => {
+    const on = !s.liked;
     try {
-      await api("/api/wish", { method: "POST", body: JSON.stringify({ itemId: it.id, amount }) });
-      if (amount) S.myWishes[it.id] = amount; else delete S.myWishes[it.id];
-      toast(amount ? `희망가 ${won(amount)}을 남겼어요` : "희망가를 취소했어요"); area.dataset.mode = ""; render();
-    } catch (e) { m.className = "msg err"; m.textContent = e.message; }
+      await api("/api/wish", { method: "POST", body: JSON.stringify({ itemId: it.id, like: on }) });
+      if (on) S.myWishes[it.id] = S.myWishes[it.id] || 0; else delete S.myWishes[it.id];
+      toast(on ? "♥ 관심 물품에 담았어요" : "관심을 취소했어요"); area.dataset.mode = ""; render();
+    } catch (e) { toast(e.message); }
   };
-  $("#wbtn").onclick = () => { const a = Number(digits(w.value)); if (!a) { $("#wmsg").className = "msg err"; $("#wmsg").textContent = "금액을 입력해 주세요."; return; } send(a); };
-  if ($("#wdel")) $("#wdel").onclick = () => send(null);
 }
 
 async function doBid(id, amount) {

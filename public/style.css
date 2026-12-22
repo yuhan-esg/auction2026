@@ -852,3 +852,12 @@ body.mg-pop .admin-tag{display:none}
 }
 .sched-c .sc-dd span{font-size:inherit;opacity:1;line-height:inherit}
 .sched-c .sc-dd span:last-child{margin-left:-6px}
+/* ♥ 관심 있어요 버튼 (희망가 대신) */
+.likebox{background:#fff9e6;border:2px solid #f0d27a;border-radius:16px;padding:18px 16px;text-align:center}
+.likebtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:16px 14px;border-radius:999px;border:2.5px solid #d7263d;background:#fff;color:#d7263d;font-size:19px;font-weight:900;cursor:pointer;box-shadow:0 4px 0 #b51d31;transition:transform .08s,box-shadow .08s,background .15s}
+.likebtn:active{transform:translateY(3px);box-shadow:0 1px 0 #b51d31}
+.likebtn .hrt{font-size:26px;line-height:1}
+.likebox.on .likebtn{background:#d7263d;color:#fff}
+.likebox.on .likebtn .hrt{animation:hrtpop .35s ease}
+.likebox p{margin:12px 0 0;font-size:13px;color:#6b5a2a;line-height:1.6;word-break:keep-all}
+@keyframes hrtpop{0%{transform:scale(.6)}60%{transform:scale(1.35)}100%{transform:scale(1)}}
