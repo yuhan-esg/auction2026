@@ -742,3 +742,97 @@ table.t th{background:#eef5e4;color:var(--ink)}
 .cm.bid{background:#fbf0f3;border:0;border-left:4px solid #b5173f;border-radius:8px;padding:5px 10px;font-weight:700;color:var(--ink)}
 .cm.bid b{color:#b5173f}
 @media (max-width:860px){.cm.bid{padding:4px 9px}}
+/* 매니저: 영상 숨기기 / 채팅 팝업 */
+.mg-pn h4 .mg-sb{font-size:11.5px}
+#mgPrev.hidden,.mg-hint.hidden{display:none}
+body.mg-pop header.top .wrap{height:52px;gap:8px;padding:0 10px}
+body.mg-pop .brand .logo{height:36px;width:auto}
+body.mg-pop .admin-tag{display:none}
+.mgp{display:flex;flex-direction:column;gap:10px;padding:10px;height:calc(100vh - 52px)}
+.mgp .mg-chat{flex:1;min-height:0}
+.mgp .lvp-msgs{font-size:var(--fs,16px)}
+.mgp .mg-chat .cm .acts button{font-size:12px}
+.mgp-bar{display:flex;align-items:center;gap:10px;background:var(--paper);border:2.5px solid var(--line);border-radius:16px;padding:9px 12px}
+.mgp-bar .nm{flex:1;min-width:0}
+.mgp-bar .nm small{display:block;color:var(--muted);font-weight:700;font-size:12px}
+.mgp-bar .nm b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mgp-bar .pr{text-align:right;position:relative}
+.mgp-bar .pr small{display:block;color:var(--muted);font-weight:700;font-size:11.5px}
+.mgp-bar .pr b{display:block;font-size:22px;font-weight:900;color:#b5173f;font-variant-numeric:tabular-nums;line-height:1.15}
+.mgp-bar .pr.cd{padding-left:46px}
+.mgp-bar .cdn{position:absolute;left:0;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;background:var(--red);color:#fff;font-weight:900;font-size:22px;display:grid;place-items:center}
+.mgp-fs{display:flex;gap:4px}
+.mgp-fs button{border:2px solid var(--line);background:#fff;border-radius:999px;padding:1px 9px;font-weight:800;font-size:12px;color:var(--ink)}
+
+/* ===== 라이브 4차: PC 3단(상세 | 영상 | 채팅), 모바일 상세 내리면 영상 작게 ===== */
+.lvp-mid{display:none}
+@media (min-width:861px){
+  .lvp-stage{grid-template-columns:1fr 380px;grid-template-areas:"left chat" "pc chat"}
+  .lvp-left{grid-area:left}
+  .lvp-pc{grid-area:pc;margin-top:0}
+  .lvp-chat{grid-area:chat;align-self:start}
+}
+@media (min-width:1200px){
+  .lvp{max-width:1680px}
+  .lvp-stage{grid-template-columns:minmax(280px,340px) minmax(0,1fr) 370px;grid-template-areas:"pc left chat";column-gap:16px}
+  .lvp-pc{position:sticky;top:84px;height:calc(100vh - 100px);overflow-y:auto;scrollbar-width:none;padding-bottom:0;align-self:start}
+  .lvp-pc::-webkit-scrollbar{display:none}
+  .lvp-pc .lvp-sec{flex:none}
+  .lvp-side-order{display:none}
+  .lvp-mid{display:block;margin-top:12px}
+  #lvInfoPcBox{min-height:100%}
+  .lvp-cur{cursor:default}
+}
+@media (max-width:860px){
+  .lvp-left{transition:padding .2s}
+  .lvp.mini .lvp-left{display:flex;align-items:center;gap:8px;padding:6px 8px 0}
+  .lvp.mini .lvp-vid{width:46%;flex:none;border:2px solid var(--line);border-radius:12px}
+  .lvp.mini .lvp-cur{flex:1;min-width:0;margin:0;flex-wrap:wrap;gap:2px 6px;padding:6px 8px;align-self:stretch;align-content:center}
+  .lvp.mini .lvp-cur .tb{display:none}
+  .lvp.mini .lvp-cur .nm{flex:1 1 100%}
+  .lvp.mini .lvp-cur .pr{text-align:left;flex:1}
+  .lvp.mini .lvp-cur .pr b{font-size:16px}
+  .lvp.mini .lvp-cur .lvp-more{align-self:flex-end}
+  .lvp.mini .lvp-cdbig b{font-size:40px}
+}
+/* 모바일: 상세 사진이 아래 버튼에 가리지 않게 */
+@media (max-width:860px){
+  .pdp{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+  .lvi .dphotos{margin:0;border-radius:10px}
+  .sh-b{padding-bottom:28px}
+  .lvp-stage{height:calc(var(--app-h, 100dvh) - 68px)}
+}
+/* 카드 배지 두 개(라이브 + 희망가)가 겹치지 않게 나란히 */
+.bstack{position:absolute;top:10px;right:10px;left:10px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;pointer-events:none}
+.bstack .badge{position:static}
+@media (max-width:560px){.bstack{top:7px;right:7px;left:7px;gap:4px}}
+/* 카드의 '내 희망가 50,000원' 표시가 두 줄로 깨지지 않게 */
+.card .mine{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:top}
+@media (max-width:400px){.card .mine{font-size:10.5px;padding:1px 6px}}
+.mine .mw-l{font-style:normal}
+@media (max-width:400px){.card .mine .mw-l{display:none}}
+
+/* ===== 12/22 세부 정리 ===== */
+/* 1. 로그인: 로고·제목 크게 */
+.lcard .lg-logo{height:118px;margin:0 auto 14px}
+.lcard h2{font-size:30px;margin:0 0 22px}
+@media (max-width:560px){.lcard .lg-logo{height:96px}.lcard h2{font-size:26px;margin-bottom:18px}}
+/* 2. 머리글 크게 가운데 */
+.hero{text-align:center}
+.hero h1{font-size:38px}
+.hero p{font-size:17px}
+@media (max-width:560px){.hero h1{font-size:28px}.hero p{font-size:14.5px}}
+/* 2-2. 희망가 접수 배너: 가운데 정렬 */
+.sched.sched-c{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:20px 18px 22px}
+.sched-c .sc-t{font-size:23px;font-weight:900}
+.sched-c .sc-s{font-size:14px;opacity:.9}
+.sched-c .sc-dd{margin-top:6px;font-size:21px;font-weight:800}
+.sched-c .sc-dd em{font-style:normal;color:#ffe08a;font-size:30px;font-weight:900;margin:0 2px}
+.sched-c .sc-date{font-size:17px;font-weight:700;opacity:.95;font-variant-numeric:tabular-nums}
+@media (max-width:560px){.sched-c .sc-t{font-size:18px}.sched-c .sc-s{font-size:12.5px}.sched-c .sc-dd{font-size:17px}.sched-c .sc-dd em{font-size:24px}.sched-c .sc-date{font-size:15px}}
+/* 3. 물품 이름: 낱말 중간에서 끊지 않고 줄 길이를 고르게 */
+.cname{word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance}
+.cname{text-wrap:wrap}
+.cname .nl{display:inline-block;max-width:100%}
+.hero #livePromo,.hero #notice,.hero .filters{text-align:left}
+.hero p,.sched-c .sc-s{word-break:keep-all}

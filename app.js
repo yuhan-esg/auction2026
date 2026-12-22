@@ -1,5 +1,5 @@
 import { $, $$, esc, won, fmtDT, fmtDTs, fmtDTfull, countdown, digits, toast, modal, GIFT_PH, imgUrl, connectLive, applyFavicon, splitTime, pad } from "./common.js";
-import { thumbTag, phaseText, chatAppend, chatReset } from "./live-ui.js";
+import { thumbTag, phaseText, chatAppend, chatReset, ytEmbedUrl, keepLive } from "./live-ui.js";
 
 const LS = "auction.session.v1";
 const S = {
@@ -152,12 +152,11 @@ function renderLogin(app) {
   app.innerHTML = `<div class="login"><form class="lcard" id="lf" novalidate>
     <img class="lg-logo" src="/logo.svg" alt="">
     <h2>경매 입장하기</h2>
-    <p class="sub">임직원 기부 물품 경매에 참여하시려면<br>사번과 연락처를 입력해 주세요.</p>
     <label class="f" for="emp">사번 (6자리)</label>
     <input class="t" id="emp" inputmode="numeric" maxlength="6" placeholder="예) 123456" autocomplete="off">
     <label class="f" for="ph">휴대폰 번호</label>
     <input class="t" id="ph" inputmode="tel" maxlength="13" placeholder="010-0000-0000" autocomplete="tel">
-    <label class="agree"><input type="checkbox" id="ag"><span>낙찰자 확인과 수령 안내 연락을 위해 사번과 휴대폰 번호를 수집하며, 경매 종료 후 안내가 끝나면 삭제합니다.<br>번호는 경매 담당자만 볼 수 있습니다.</span></label>
+    <label class="agree"><input type="checkbox" id="ag"><span>낙찰자 확인과 수령 안내 연락을 위해 사번과 휴대폰 번호를 수집하며, 경매 종료 후 안내가 끝나면 삭제하는 것에 동의합니다.</span></label>
     <button class="btn" style="width:100%" id="lgo">입장하기</button>
     <div class="msg err" id="lmsg"></div>
   </form></div>`;
@@ -182,10 +181,10 @@ function renderLogin(app) {
 }
 
 /* ---------------- list ---------------- */
-function badge(it, s) {
+function badge(it, s, card = false) {
   if (s.closed) return s.sold ? `<span class="badge b-done">낙찰완료</span>` : `<span class="badge b-none">유찰</span>`;
   if (it.live && !s.pre) return `<span class="badge b-soon">라이브</span>`;
-  if (s.pre) return (wishOpen() ? `<span class="badge b-wish">희망가 접수중</span>` : `<span class="badge b-none">경매 전</span>`) + (it.live ? `<span class="badge b-soon" style="left:10px;right:auto">라이브</span>` : "");
+  if (s.pre) { const st = wishOpen() ? `<span class="badge b-wish">희망가 접수중</span>` : `<span class="badge b-none">경매 전</span>`; return it.live && !card ? `<span class="bstack"><span class="badge b-soon">라이브</span>${st}</span>` : st; }
   if (it.extended) return `<span class="badge b-soon">🔥 연장전</span>`;
   if (s.left < 3600e3) return `<span class="badge b-soon">마감임박</span>`;
   return `<span class="badge b-live">진행중</span>`;
@@ -230,8 +229,8 @@ function renderList(app) {
   for (const [it, s] of shown) {
     const c = grid.querySelector(`.card[data-id="${CSS.escape(it.id)}"]`); if (!c) continue;
     c.classList.toggle("closed", s.closed);
-    $(".cname", c).textContent = it.name;
-    $(".bslot", c).innerHTML = badge(it, s);
+    nameBreak($(".cname", c), it.name);
+    $(".bslot", c).innerHTML = badge(it, s, true); // 목록에서는 라이브 딱지 생략 (위 예고 카드에 있음)
     const stamp = $(".stamp", c); stamp.classList.toggle("hidden", !s.closed); stamp.classList.toggle("gray", !s.sold);
     stamp.firstElementChild.textContent = s.sold ? "낙찰완료" : "유찰";
     $(".plabel", c).textContent = s.pre ? "경매 시작 전" : s.closed ? (s.sold ? "낙찰가" : "시작가") : it.top ? "현재 최고가" : "시작가";
@@ -241,8 +240,38 @@ function renderList(app) {
     if (!s.pre) flashIfChanged(pe, "l:" + it.id, p);
     $(".cnt", c).textContent = s.pre ? `관심 ${it.wishCount}명` : `입찰 ${it.bidCount}건`;
     const cd = $(".cd", c); cd.dataset.end = it.endAt; updateCd(cd);
-    $(".tagslot", c).innerHTML = s.pre ? (s.myWish ? `<span class="mine">내 희망가 ${won(s.myWish)}</span>` : "") : s.mineTop ? `<span class="mine">${s.closed ? "내가 낙찰" : "내가 최고가"}</span>` : s.mineIn && !s.closed ? `<span class="mine out">더 높은 입찰 발생</span>` : "";
+    $(".tagslot", c).innerHTML = s.pre ? (s.myWish ? `<span class="mine"><i class="mw-l">내 희망가 </i>${won(s.myWish)}</span>` : "") : s.mineTop ? `<span class="mine">${s.closed ? "내가 낙찰" : "내가 최고가"}</span>` : s.mineIn && !s.closed ? `<span class="mine out">더 높은 입찰 발생</span>` : "";
   }
+}
+// 물품 이름이 두 줄이 될 때 낱말 덩어리 기준으로 자연스럽게 나눔
+// 예) 조니워커 블루라벨 2026 / 말띠 에디션 · 히비키 재패니즈 하모니 / 마스터스 셀렉트
+function splitName(name) { // 나눌 후보를 좋은 순서대로
+  const w = name.trim().split(/\s+/);
+  if (w.length < 2) return [];
+  const len = (x) => [...x].reduce((a, ch) => a + (/[\u3131-\uD7A3]/.test(ch) ? 1 : 0.6), 0);
+  const at = (i) => [w.slice(0, i).join(" "), w.slice(i).join(" ")];
+  const out = [];
+  // 1) 중간에 연도·숫자 낱말이 있고 뒤에 두 낱말 이상 남으면 그 뒤에서 나눔
+  for (let i = 1; i < w.length - 2; i++) if (/^\d{2,4}(년)?$/.test(w[i])) out.push(at(i + 1));
+  // 2) 두 줄 길이가 비슷한 순서 (같으면 첫 줄이 긴 쪽)
+  const cand = [];
+  for (let i = 1; i < w.length; i++) { const a = len(w.slice(0, i).join(" ")), b = len(w.slice(i).join(" ")); cand.push({ i, score: Math.abs(a - b) + (a < b ? 0.5 : 0) }); }
+  cand.sort((x, y) => x.score - y.score).forEach((c) => out.push(at(c.i)));
+  return out;
+}
+function nameBreak(el, name) {
+  const key = name + "|" + el.clientWidth;
+  if (el.dataset.nb === key) return;
+  el.dataset.nb = key;
+  el.textContent = name;
+  const lh = parseFloat(getComputedStyle(el).lineHeight) || 20;
+  const h = () => { el.style.minHeight = "0"; el.style.webkitLineClamp = "unset"; const v = el.offsetHeight; el.style.minHeight = ""; el.style.webkitLineClamp = ""; return v; };
+  if (h() <= lh * 1.5) return; // 한 줄에 들어가면 그대로
+  for (const [a, b] of splitName(name)) {
+    el.innerHTML = `<span class="nl">${esc(a)}</span> <span class="nl">${esc(b)}</span>`;
+    if (h() <= lh * 2.5) return; // 두 줄 안에 깔끔하게 들어가면 이걸로
+  }
+  el.textContent = name; // 어떤 방법도 안 맞으면 낱말 단위로 자연 줄바꿈
 }
 function flashIfChanged(el, key, v) {
   if (S.prevPrice[key] != null && S.prevPrice[key] !== v) { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
@@ -276,12 +305,14 @@ function schedBanner() {
   const sc = S.schedule;
   if (!sc.startAt) return "";
   if (started()) return "";
-  return `<div class="sched"><div><b>${wishOpen() ? "🎁 지금은 희망가 접수 기간이에요" : "⏳ 희망가 접수가 끝났어요"}</b><span>${wishOpen() ? `갖고 싶은 물품에 희망가를 남겨 주세요. 금액은 다른 사람에게 공개되지 않아요.${sc.wishEndAt ? ` · 접수 마감 ${fmtDTfull(sc.wishEndAt)}` : ""}` : "경매가 시작되면 바로 입찰할 수 있어요."}</span></div>
-    <div class="sched-r"><span>경매 시작</span><b>${fmtDTfull(sc.startAt)}</b><span class="cd" data-start="${sc.startAt}"></span></div></div>`;
+  const dd = dday(sc.startAt);
+  return `<div class="sched sched-c"><b class="sc-t">${wishOpen() ? "🎁 지금은 희망가 접수 기간이에요" : "⏳ 희망가 접수가 끝났어요"}</b>
+    <div class="sc-dd">${dd === "D-DAY" ? "오늘 경매가 시작돼요!" : `경매 시작까지 <em>${dd}</em>!`}</div>
+    <div class="sc-date">${fmtDTfull(sc.startAt)}</div></div>`;
 }
 function updateCd(el) {
   if (el.dataset.start) { const l = Number(el.dataset.start) - now(); el.textContent = l > 0 ? countdown(l) + " 남음" : "시작!"; return; }
-  if (!started() && el.dataset.end) { el.textContent = S.schedule.startAt ? `${fmtDT(S.schedule.startAt)} 시작` : ""; el.classList.remove("urgent"); return; }
+  if (!started() && el.dataset.end) { el.textContent = ""; el.classList.remove("urgent"); return; } // 시작 시각은 위 배너에 있음
   const left = Number(el.dataset.end) - now();
   if (left <= 0) { el.textContent = "경매 종료"; el.classList.remove("urgent"); return; }
   el.textContent = countdown(left) + " 남음"; el.classList.toggle("urgent", left < 3600e3);
@@ -353,8 +384,8 @@ function renderItem(app, id) {
   $(".dimg .bslot").innerHTML = badge(it, s);
   $("#dplabel").textContent = s.closed ? (s.sold ? "낙찰가" : "유찰") : it.top ? "현재 최고가" : "시작가";
   const p = it.top ? it.top.amount : it.start;
-  $("#dprice").textContent = s.pre && !it.top && !it.start ? "추후 공개" : won(p); flashIfChanged($("#dprice"), "d:" + it.id, p);
-  $("#dstart").textContent = s.pre && !it.start ? "추후 공개" : won(it.start); 
+  $("#dprice").textContent = s.pre && !it.top && !it.start ? "추후 공개" : it.live && !it.top && !it.start ? "미정" : won(p); flashIfChanged($("#dprice"), "d:" + it.id, p);
+  $("#dstart").textContent = s.pre && !it.start ? "추후 공개" : it.live && !it.start ? "미정" : won(it.start); 
   $("#dend").innerHTML = it.extended ? `<s style="color:var(--muted)">${esc(fmtDTfull(it.baseEndAt))}</s> → <b style="color:var(--red)">${esc(fmtDTs(it.endAt))} 🔥연장</b>` : esc(fmtDTfull(it.endAt));
   $("#dstartRow").classList.toggle("hidden", !s.pre); $("#dstartRow2").classList.toggle("hidden", !s.pre);
   if (s.pre) $("#dstartAt").textContent = fmtDTfull(S.schedule.startAt);
@@ -562,7 +593,7 @@ function renderPromo() {
     const it = lv.item;
     const closed = it && lv.phase === "closed";
     el.innerHTML = `<div class="lv-promo on"><div class="lv-on-l">
-        <div><span class="lv-k"><i></i>지금 라이브 중</span>${S.me?.isAdmin && lv.viewers > 0 ? `<span class="lv-viewers">👀 ${lv.viewers}명 시청 중 <small>(관리자만 보여요)</small></span>` : ""}</div>
+        <div><span class="lv-k"><i></i>지금 라이브 중</span></div>
         <h3>라이브 경매가 진행 중이에요!</h3>
         ${it ? `<div class="lv-now">${thumbTag(it)}<div class="lv-now-t"><small>${closed ? "방금 끝난 물품" : "지금 경매 중"} · ${it.index}/${it.total}번째</small><b>${esc(it.name)}</b></div>
           <div class="lv-now-p"><small>${closed ? (it.state === "sold" ? "낙찰가" : "유찰") : it.top ? "현재 최고가" : it.start > 0 ? "시작가" : "첫 손들기 금액"}</small><b>${closed && it.state !== "sold" ? "-" : won(it.top ? it.top.amount : it.ask)}</b></div></div>`
@@ -576,9 +607,9 @@ function renderPromo() {
   // 방송은 하루뿐이라 작게: 왼쪽 안내 + 오른쪽 사진 카드 2~3개
   el.innerHTML = `<div class="lv-promo lv-mini">
     <div class="lvm-l">
-      <div><span class="lv-k"><i></i>라이브 경매 예고</span>${lv.at && dday(lv.at) ? `<span class="lvm-dday">${dday(lv.at)}</span>` : ""}</div>
-      <h3>라이브 방송으로도 진행합니다!</h3>
-      <div class="lv-when">${esc(liveWhen(lv.at))} · 사내 방송</div>
+      <div><span class="lv-k"><i></i>라이브 경매 예고</span></div>
+      <h3>라이브 방송으로도 만나요!</h3>
+      <div class="lv-when">${lv.at ? esc(fmtDTfull(lv.at)) : "방송 시간 미정"}</div>
       <div class="lvm-cd" id="lvCd"><span class="lbl">방송까지</span><b data-k="d">0</b><span>일</span><b data-k="h">00</b><span>:</span><b data-k="m">00</b><span>:</span><b data-k="s">00</b></div>
     </div>
     <div class="lvm-r">${show.map((q) => `<button class="lvm-card" data-id="${esc(q.id)}" title="${esc(q.name)}">
@@ -605,6 +636,9 @@ function tickLive() {
 async function loadChat() {
   try { const r = await api("/api/live/chat"); const box = $("#lvMsgs"); if (box) chatReset(box, r.msgs, { mePid: S.me?.pid }); } catch (e) {}
 }
+// 모바일 브라우저(카톡·팀즈 등 앱 안 브라우저 포함)에서 실제로 보이는 높이로 맞춤
+const setAppH = () => document.documentElement.style.setProperty("--app-h", window.innerHeight + "px");
+setAppH(); window.addEventListener("resize", setAppH); window.visualViewport?.addEventListener("resize", setAppH);
 function renderLive(app) {
   if (app.dataset.view !== "live") {
     app.dataset.view = "live";
@@ -612,10 +646,11 @@ function renderLive(app) {
       <div class="lvp-left">
         <div class="lvp-vid"><div id="lvFrame"></div><div class="lvp-badges" id="lvBadges"></div><div class="lvp-cdbig hidden" id="lvCdBig"></div></div>
         <div class="lvp-cur" id="lvCur" role="button" tabindex="0"></div>
-        <div class="lvp-pc">
-          <div class="lvp-sec"><h4>경매 순서</h4><div class="lvp-order" id="lvOrderPc"></div></div>
-          <div class="lvp-sec" id="lvInfoPcBox"><h4>지금 물품 상세</h4><div id="lvInfoPc"></div></div>
-        </div>
+        <div class="lvp-sec lvp-mid"><h4>경매 순서</h4><div class="lvp-order" id="lvOrderMid"></div></div>
+      </div>
+      <div class="lvp-pc">
+        <div class="lvp-sec" id="lvInfoPcBox"><h4>지금 물품 상세</h4><div id="lvInfoPc"></div></div>
+        <div class="lvp-sec lvp-side-order"><h4>경매 순서</h4><div class="lvp-order" id="lvOrderPc"></div></div>
       </div>
       <div class="lvp-chat"><h4>실시간 채팅 <span>매니저 안내는 왼쪽에 색 줄이 있어요</span></h4>
         <div class="lvp-msgs" id="lvMsgs"></div>
@@ -632,7 +667,9 @@ function renderLive(app) {
     $("#lvIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(); } });
     $("#lvHand").onclick = liveBid;
     const mobile = () => matchMedia("(max-width:860px)").matches;
-    const toggle = () => { if (mobile()) { S.sheet = S.sheet ? null : "info"; renderSheet(); } else $("#lvInfoPcBox").scrollIntoView({ behavior: "smooth", block: "start" }); };
+    const toggle = () => { if (mobile()) { S.sheet = S.sheet ? null : "info"; renderSheet(); } else if (!matchMedia("(min-width:1200px)").matches) $("#lvInfoPcBox").scrollIntoView({ behavior: "smooth", block: "start" }); };
+    // 모바일: 상세를 아래로 내리면 영상을 작게 줄여 상세를 넓게 보여 줌
+    $("#lvSheetBody").addEventListener("scroll", (e) => { const y = e.target.scrollTop, L = $(".lvp"); if (!S.sheet) return; if (y > 40) L.classList.add("mini"); else if (y < 6) L.classList.remove("mini"); }, { passive: true });
     $("#lvCur").onclick = toggle;
     $("#lvCur").onkeydown = (e) => { if (e.key === "Enter") toggle(); };
     $$("#lvSheet [data-tab]").forEach((b) => (b.onclick = () => { S.sheet = b.dataset.tab; renderSheet(); }));
@@ -651,10 +688,12 @@ function updateLive() {
   const fkey = want || `off:${!!lv.on}:${lv.at || ""}`;
   if (fr.dataset.src !== fkey) {
     fr.dataset.src = fkey;
-    fr.innerHTML = want ? `<iframe src="${esc(want)}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen title="라이브 방송"></iframe>`
+    fr.innerHTML = want ? `<iframe src="${esc(ytEmbedUrl(want))}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen title="라이브 방송"></iframe>`
       : `<div class="off"><b>${lv.on ? "방송 화면을 준비하고 있어요" : "라이브 방송 전이에요"}</b><span>${lv.on ? "잠시만 기다려 주세요." : `${esc(liveWhen(lv.at))}에 시작해요.<br>시작하면 이 화면에서 바로 볼 수 있어요.`}</span></div>`;
+    if (S.keepStop) S.keepStop();
+    S.keepStop = want ? keepLive($("iframe", fr)) : null;
   }
-  $("#lvBadges").innerHTML = lv.on ? `<span>LIVE</span>${S.me?.isAdmin ? `<em>👀 ${lv.viewers || 0}명 시청 중</em>` : ""}` : "";
+  $("#lvBadges").innerHTML = lv.on ? `<span>LIVE</span>` : "";
   // 마감 카운트다운 5·4·3·2·1 크게
   const big = $("#lvCdBig"), left = lv.phase === "countdown" ? Math.ceil((lv.cdEnd - t) / 1000) : 0;
   if (lv.phase === "countdown" && left > 0) {
@@ -717,7 +756,7 @@ function renderLiveInfo(lv) {
     paintInfo();
   }
   const osig = JSON.stringify([lv.queue, it && it.id]);
-  if (S.lvOrderSig !== osig) { S.lvOrderSig = osig; $("#lvOrderPc").innerHTML = orderHtml(lv); if (S.sheet === "order") renderSheet(); }
+  if (S.lvOrderSig !== osig) { S.lvOrderSig = osig; $("#lvOrderPc").innerHTML = orderHtml(lv); $("#lvOrderMid").innerHTML = orderHtml(lv); if (S.sheet === "order") renderSheet(); }
 }
 function paintInfo() {
   const lv = S.live || {};
@@ -728,6 +767,7 @@ function renderSheet() {
   const sh = $("#lvSheet"); if (!sh) return;
   const open = !!S.sheet;
   sh.classList.toggle("hidden", !open); $("#lvMsgs").classList.toggle("hidden", open);
+  if (!open) $(".lvp")?.classList.remove("mini");
   const more = $("#lvCur .lvp-more"); if (more) more.textContent = open ? "접기 ▴" : "상세 ▾";
   if (!open) { const box = $("#lvMsgs"); box.scrollTop = box.scrollHeight; return; }
   $$("#lvSheet [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.sheet));
