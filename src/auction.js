@@ -1226,12 +1226,12 @@ export class Auction extends DurableObject {
       for (const r of this.all(`SELECT i.no,i.name,b.emp,b.phone,b.amount,b.at FROM bids b JOIN items i ON i.id=b.item_id ORDER BY i.no, b.amount DESC`))
         rows.push([r.no, r.name, r.emp, fmtPhone(r.phone), r.amount, dt(r.at)]);
     } else {
-      rows = [["번호", "물품명", "상태", "낙찰가", "사번", "연락처", "입찰수", "종료시각(KST)"]];
+      // 낙찰 결과: 번호/기부자/물품명/시작가/낙찰가/낙찰자 사번/낙찰자 휴대폰 (라이브 낙찰 포함)
+      rows = [["번호", "기부자", "물품명", "시작가", "낙찰가", "낙찰자 사번", "낙찰자 휴대폰"]];
       for (const it of this.items()) {
         const s = this.summary(it);
-        const top = this.topBid(it.id, it.end_at);
-        rows.push([it.no, it.name, s.status === "sold" ? "낙찰완료" : s.status === "unsold" ? "유찰" : "진행중",
-          s.status === "sold" ? top.amount : "", s.status === "sold" ? top.emp : "", s.status === "sold" ? fmtPhone(top.phone) : "", s.bidCount, dt(it.end_at)]);
+        const top = s.status === "sold" ? this.topBid(it.id, it.end_at) : null;
+        rows.push([it.no, it.donor || "", it.name, it.start_price || 0, top ? top.amount : s.status === "unsold" ? "유찰" : "진행중", top ? top.emp : "", top ? fmtPhone(top.phone) : ""]);
       }
     }
     const csv = "﻿" + rows.map((r) => r.map(q).join(",")).join("\r\n");

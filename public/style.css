@@ -861,3 +861,19 @@ body.mg-pop .admin-tag{display:none}
 .likebox.on .likebtn .hrt{animation:hrtpop .35s ease}
 .likebox p{margin:12px 0 0;font-size:13px;color:#6b5a2a;line-height:1.6;word-break:keep-all}
 @keyframes hrtpop{0%{transform:scale(.6)}60%{transform:scale(1.35)}100%{transform:scale(1)}}
+.likebox .lk-when{font-size:17px;font-weight:800;color:#14532d;margin-bottom:14px;word-break:keep-all}
+.likebox .lk-when{display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;font-weight:700;color:#6b5a2a;margin-bottom:12px}
+.likebox .lk-when span{font-size:15px}
+.likebox .lk-when{display:block;text-align:center;line-height:1.5}
+.likebox .lk-when i{font-style:normal;display:inline-block}
+/* 입찰 박스: 줄 간격 여유 있게, 빈 메시지 칸이 아래 여백을 만들지 않게 */
+#bidPanel .kv{gap:10px 16px;margin:16px 0 18px}
+#bidPanel .tapnote{margin:0 0 14px;line-height:1.7}
+#bidPanel .taps{margin-bottom:2px}
+#bidPanel .msg:empty{display:none}
+#bidPanel .msg{margin-top:12px}
+.lv-detail{padding:14px 16px;line-height:1.75}
+.lv-detail{word-break:keep-all}
+.lv-detail i{font-style:normal;display:inline-block}
+.lv-go{display:block;text-align:center;background:var(--red);font-size:17px;padding:14px}
+a.btn.lv-go,a.btn.lv-go:visited{color:#fff;text-decoration:none;margin-top:12px;border-color:#9c1c1c;box-shadow:0 4px 0 #8e1a1a}

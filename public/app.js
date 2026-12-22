@@ -150,7 +150,7 @@ function renderLogin(app) {
   if (app.dataset.view === "login") return;
   app.dataset.view = "login";
   app.innerHTML = `<div class="login"><form class="lcard" id="lf" novalidate>
-    <img class="lg-logo" src="/logo.svg" alt="">
+    <img class="lg-logo" src="/logo.png" alt="유한 경매">
     <h2>경매 입장하기</h2>
     <label class="f" for="emp">사번 (6자리)</label>
     <input class="t" id="emp" inputmode="numeric" maxlength="6" placeholder="예) 123456" autocomplete="off">
@@ -184,7 +184,7 @@ function renderLogin(app) {
 function badge(it, s, card = false) {
   if (s.closed) return s.sold ? `<span class="badge b-done">낙찰완료</span>` : `<span class="badge b-none">유찰</span>`;
   if (it.live && !s.pre) return `<span class="badge b-soon">라이브</span>`;
-  if (s.pre) { const st = wishOpen() ? `<span class="badge b-wish">관심 등록 중</span>` : `<span class="badge b-none">경매 전</span>`; return it.live && !card ? `<span class="bstack"><span class="badge b-soon">라이브</span>${st}</span>` : st; }
+  if (s.pre) { const st = wishOpen() ? "" : `<span class="badge b-none">경매 전</span>`; return it.live && !card ? `<span class="bstack"><span class="badge b-soon">라이브</span>${st}</span>` : st; }
   if (it.extended) return `<span class="badge b-soon">🔥 연장전</span>`;
   if (s.left < 3600e3) return `<span class="badge b-soon">마감임박</span>`;
   return `<span class="badge b-live">진행중</span>`;
@@ -192,11 +192,11 @@ function badge(it, s, card = false) {
 function renderList(app) {
   if (app.dataset.view !== "list") {
     app.dataset.view = "list";
-    app.innerHTML = `<div class="wrap"><section class="hero"><h1>마음을 나누는 <em>연말 경매</em></h1><p>임직원이 기부한 물품을 경매로 나눕니다. 수익금은 전액 기부됩니다.</p>
+    app.innerHTML = `<div class="wrap"><section class="hero"><h1>마음을 나누는 <em>유한 경매</em></h1><p>임직원이 기부한 물품을 경매로 나눕니다. 수익금은 전액 기부됩니다.</p>
       <div id="sched"></div><div id="livePromo"></div><div id="notice"></div><div class="filters" id="filters"></div></section><div class="grid" id="grid"></div></div>`;
   }
-  // 라이브 품목: 경매 시작 전(희망가 받는 동안)에는 목록에도 보여서 가격 제안을 받고, 시작 후에는 예고 카드에서만
-  const rows = S.items.map((it) => [it, st(it)]).filter(([it, s]) => !it.live || s.pre);
+  // 라이브 품목은 목록에 넣지 않고, 위 '라이브 방송' 카드의 썸네일로만 들어감
+  const rows = S.items.map((it) => [it, st(it)]).filter(([it]) => !it.live);
   $("#sched").innerHTML = schedBanner();
   renderPromo();
   renderNotice();
@@ -315,10 +315,15 @@ function schedBanner() {
 // 끝나는 날 = 일반 물품 마감 시각과 라이브 방송일 중 가장 늦은 날
 // 경매 시작 전 카드 가격 자리: 시작가가 있으면 "30,000원부터 시작", 0이면 "12월 28일 공개 예정"
 function preStartText(it) {
-  if (it.start > 0) return `${won(it.start)}부터 시작`;
+  if (it.start > 0) return `시작가: ${won(it.start)}`;
   const at = S.schedule.startAt;
   if (!at) return "시작가 공개 예정";
   const d = new Date(at); return `${d.getMonth() + 1}월 ${d.getDate()}일 공개 예정`;
+}
+// 12월 28일 오전 8시 (분이 있으면 오전 8시 30분)
+function startWhen(ms) {
+  const d = new Date(ms), h = d.getHours(), m = d.getMinutes();
+  return `${d.getMonth() + 1}월 ${d.getDate()}일(${"일월화수목금토"[d.getDay()]}) ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시${m ? ` ${m}분` : ""}`;
 }
 function periodText(startAt) {
   const day = (ms, y) => { const d = new Date(ms); return `${y ? d.getFullYear() + "." : ""}${pad(d.getMonth() + 1)}.${pad(d.getDate())}(${"일월화수목금토"[d.getDay()]})`; };
@@ -416,24 +421,27 @@ function renderItem(app, id) {
   $("#bidPanel dl.kv").classList.toggle("hidden", s.pre);
 
   const bids = S.detail && S.detail.item?.id === id ? S.detail.bids : null;
+  $(".hist").classList.toggle("hidden", !!it.live && !s.pre);
+  if (it.live && s.closed) { ["#dplabel", "#dprice"].forEach((q) => $(q).classList.add("hidden")); $("#bidPanel dl.kv").classList.add("hidden"); }
   $(".hist h3").firstChild.textContent = s.pre ? "관심 현황 " : "입찰 현황 ";
   $("#hcount").textContent = s.pre ? "" : bids ? `${bids.length}건` : "";
   if (s.pre) { // 경매 시작 전에는 입찰 기록이 있어도 금액을 보여 주지 않고 관심 인원만
-    $("#hist").innerHTML = `<li class="empty">${it.wishCount ? `<b>${it.wishCount}명</b>이 이 물품에 관심 있어요 👀` : "아직 관심을 누른 사람이 없어요. 첫 번째 ♥를 눌러 주세요!"}</li>`;
+    $("#hist").innerHTML = `<li class="empty">${it.wishCount ? `<b>${it.wishCount}명</b>이 이 물품에 관심 있어요 👀` : "아직 관심을 누른 사람이 없어요."}</li>`;
   } else
   $("#hist").innerHTML = !bids ? `<li class="empty">불러오는 중…</li>` : bids.length
     ? bids.map((b, i) => `<li class="${i === 0 ? "top" : ""}"><span>${i === 0 ? (s.closed ? "🏆 " : "👑 ") : ""}${S.me && b.pid === S.me.pid ? `<b>나</b> (${esc(b.emp)})` : esc(b.emp)}</span><span>${won(b.amount)}</span><span style="color:var(--muted)">${fmtDT(b.at)}</span></li>`).join("")
     : `<li class="empty">${it.live ? "방송에서 손든 기록이 여기에 보여요." : "첫 입찰자가 되어 보세요!"}</li>`;
 
   const area = $("#bidArea");
-  $("#bidPanel dl.kv").classList.toggle("hidden", s.pre || (it.live && !s.closed));
+  $("#bidPanel dl.kv").classList.toggle("hidden", s.pre || !!it.live);
   if (s.pre) { renderWish(area, it, s); return; }
   if (it.live && !s.closed) {
     const lv = S.live || {}, mode = "live:" + !!lv.on + ":" + it.step + ":" + it.start;
     if (area.dataset.mode !== mode) {
       area.dataset.mode = mode;
-      area.innerHTML = `<div class="lv-detail"><b>🔴 라이브 방송 경매 품목이에요</b><br>${lv.on ? "지금 방송 중이에요! 들어가서 손들어 보세요." : `${esc(liveWhen(lv.at))}에<br>방송에서 손들기로 입찰해요.`}<br><span style="font-size:13px;color:var(--muted)">시작가 ${it.start > 0 ? won(it.start) : "미정"} · 호가 ${won(it.step)}</span></div>
-        ${lv.on ? `<a class="btn" href="#live" style="display:block;text-align:center;margin-top:10px;background:var(--red)">▶ 라이브 들어가기</a>` : ""}`;
+      // 방송 중에는 안내 박스 없이 '라이브 들어가기' 버튼만
+      area.innerHTML = lv.on ? `<a class="btn lv-go" href="#live">▶ 라이브 들어가기</a>` : `<div class="lv-detail"><b>🔴 라이브 방송 경매 품목이에요</b><br>${lv.at ? `<i>${esc(startWhen(lv.at))}부터</i> <i>라이브 경매에서 판매할 예정이에요!</i>` : "라이브 경매에서 판매할 예정이에요!"}</div>
+`;
     }
     return;
   }
@@ -514,12 +522,11 @@ function renderWish(area, it, s) {
   if (area.dataset.mode === mode) return;
   area.dataset.mode = mode;
   if (!open) {
-    area.innerHTML = `<div class="closedbox none"><b>⏳ 곧 경매가 시작돼요</b><div style="font-size:13px;margin-top:4px;opacity:.9">${esc(fmtDTfull(S.schedule.startAt))}에 경매가 시작되면 입찰할 수 있어요.${s.liked ? "<br>♥ 관심 표시한 물품이에요." : ""}</div></div>`;
+    area.innerHTML = `<div class="closedbox none"><b>⏳ 곧 경매가 시작돼요</b><div style="font-size:13px;margin-top:4px;opacity:.9">${esc(fmtDTfull(S.schedule.startAt))}에 경매가 시작되면 입찰할 수 있어요.</div></div>`;
     return;
   }
-  area.innerHTML = `<div class="likebox ${s.liked ? "on" : ""}">
-    <button class="likebtn" id="likeBtn" aria-pressed="${s.liked}"><span class="hrt">${s.liked ? "♥" : "♡"}</span><span>${s.liked ? "관심 있어요!" : "이 물품에 관심 있어요!"}</span></button>
-    <p>${s.liked ? "경매가 시작되면 ‘♥ 내 관심’에서 바로 찾을 수 있어요.<br>다시 누르면 취소돼요." : "누가 눌렀는지는 공개되지 않고, 관심 인원만 보여요."}</p></div>`;
+  area.innerHTML = `<div class="likebox ${s.liked ? "on" : ""}">${S.schedule.startAt ? `<div class="lk-when"><i>⏰ ${startWhen(S.schedule.startAt)}부터</i> <i>입찰할 수 있어요!</i></div>` : ""}
+    <button class="likebtn" id="likeBtn" aria-pressed="${s.liked}"><span class="hrt">${s.liked ? "♥" : "♡"}</span><span>${s.liked ? "관심 있어요!" : "이 물품에 관심 있어요!"}</span></button></div>`;
   $("#likeBtn").onclick = async () => {
     const on = !s.liked;
     try {
