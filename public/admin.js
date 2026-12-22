@@ -161,7 +161,11 @@ function buildItems() {
   [0, 1, 2, 3].forEach((i) => $("#f_r" + i).addEventListener("input", previewRaises));
   $("#f_start").addEventListener("input", previewRaises);
   $$("[data-preset]").forEach((b) => (b.onclick = () => setRaises(b.dataset.preset.split(",").map(Number))));
-  $("#bulkEnd").value = toLocalInput(defaultEnd());
+  { // 지금 저장된 종료 시각(일반 품목에서 가장 많이 쓰인 값)을 보여 줌
+    const cnt = {}; A.ov.items.filter((i) => !i.live).forEach((i) => (cnt[i.endAt] = (cnt[i.endAt] || 0) + 1));
+    const cur = Number(Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0]) || defaultEnd();
+    $("#bulkEnd").value = toLocalInput(cur);
+  }
   resetForm();
   $("#f_img").addEventListener("change", async (e) => {
     const f = e.target.files[0]; if (!f) return;
@@ -180,8 +184,9 @@ function buildItems() {
   $("#bulkBtn").onclick = async () => {
     const v = $("#bulkEnd").value; if (!v) return;
     const ms = new Date(v).getTime();
-    if (!(await modal({ title: "종료 시각 일괄 변경", body: `모든 물품(${A.ov.items.length}개)의 종료 시각을\n${fmtDTfull(ms)}(으)로 바꿉니다.${ms > Date.now() ? "\n이미 끝난 물품도 다시 진행중이 됩니다." : ""}`, ok: "변경" }))) return;
-    try { await api("/api/admin/bulk-end", { method: "POST", body: JSON.stringify({ endAt: ms }) }); toast("변경되었습니다"); } catch (e) { toast(e.message); }
+    const n = A.ov.items.filter((i) => !i.live).length;
+    if (!(await modal({ title: "종료 시각 일괄 변경", body: `일반 물품 ${n}개의 종료 시각을\n${fmtDTfull(ms)}(으)로 바꿉니다.\n라이브 물품은 방송에서 마감하므로 그대로예요.${ms > Date.now() ? "\n이미 끝난 물품도 다시 진행중이 됩니다." : ""}`, ok: "변경" }))) return;
+    try { await api("/api/admin/bulk-end", { method: "POST", body: JSON.stringify({ endAt: ms }) }); toast("변경되었습니다"); await load(); renderShell(); } catch (e) { toast(e.message); }
   };
 }
 const setMsg = (t, bad) => { const m = $("#f_msg"); m.className = "msg " + (bad ? "err" : "ok"); m.textContent = t; };

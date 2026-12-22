@@ -64,7 +64,7 @@ function connect(u) {
     }
   };
   ws.onclose = () => { st.closed++; st.open--; };
-  ws.onerror = () => {};
+  ws.onerror = (e) => { st.wsErr = (st.wsErr || 0) + 1; if (st.wsErr === 1) console.log("  실시간 연결 오류:", e && (e.message || e.error?.message || e.type)); };
   u.ping = setInterval(() => { try { ws.send("ping"); } catch (e) {} }, 25000);
 }
 
@@ -80,16 +80,21 @@ async function chatOnce() {
   if (r.status === 200) st.chatOk++; else if (r.status === 429) st.chat429++; else { st.chatErr++; if (st.chatErr === 1) console.log("  채팅 오류:", r.d.error || r.status, "(방송 시작 전이면 정상이에요)"); }
 }
 
+async function refreshLive() { // 실시간 연결이 안 돼도 방송 상태를 알 수 있게 5초마다 직접 확인
+  try { const r = await api("/api/state"); if (r.status === 200 && r.d.live) live = r.d.live; } catch (e) {}
+}
 async function bidOnce() {
   if (!live || !live.on || !live.item || !["open", "countdown"].includes(live.phase)) return;
   const u = users[Math.floor(Math.random() * users.length)];
   const r = await api("/api/live/bid", { itemId: live.item.id, amount: live.item.ask }, u.token);
-  if (r.status === 200) st.bidOk++; else if (r.status === 409 || r.status === 429) st.bidLose++; else st.bidErr++;
+  if (r.status === 200) { st.bidOk++; live.item.ask = r.d.ask; } else if (r.status === 409 || r.status === 429) { st.bidLose++; if (r.d.ask) live.item.ask = r.d.ask; } else { st.bidErr++; if (st.bidErr === 1) console.log("  손들기 오류:", r.d.error || r.status); }
 }
 
 function report(final) {
   const l = st.lat.slice().sort((a, b) => a - b);
   const p = (q) => (l.length ? l[Math.min(l.length - 1, Math.floor(l.length * q))] : "-");
+  const ph = !live ? "확인 중" : !live.on ? "방송 전 (매니저 화면에서 ‘방송 시작’)" : !live.item ? "품목 소개 전 (‘첫 품목 소개하기’)" : { ready: "소개 중 (‘입찰 시작’을 눌러야 손들기 가능)", open: "입찰 중", countdown: "마감 카운트다운 중", paused: "잠시 멈춤", closed: "마감됨 (‘다음 품목’ → ‘입찰 시작’)" }[live.phase] || live.phase;
+  if (!final) console.log(`  방송 상태: ${ph}`);
   console.log(`${final ? "\n[결과]" : "-"} 접속 중 ${st.open}/${users.length}명 · 받은 메시지 ${st.msgs} · 채팅 성공 ${st.chatOk} / 너무 많음(정상 제한) ${st.chat429} / 오류 ${st.chatErr}`
     + (BID ? ` · 손들기 성공 ${st.bidOk} / 밀림 ${st.bidLose} / 오류 ${st.bidErr}` : "")
     + ` · 채팅이 화면에 뜨기까지 보통 ${p(0.5)}ms, 느릴 때 ${p(0.95)}ms`);
@@ -105,6 +110,8 @@ function report(final) {
   await new Promise((r) => setTimeout(r, 3000));
   const timers = [];
   if (CHAT_PER_SEC > 0) timers.push(setInterval(() => chatOnce().catch(() => st.chatErr++), 1000 / CHAT_PER_SEC));
+  await refreshLive();
+  timers.push(setInterval(refreshLive, 5000));
   if (BID) timers.push(setInterval(() => bidOnce().catch(() => st.bidErr++), 1500));
   timers.push(setInterval(() => report(false), 5000));
   const stop = () => {

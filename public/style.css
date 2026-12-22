@@ -811,3 +811,28 @@ body.mg-pop .admin-tag{display:none}
 @media (max-width:400px){.card .mine{font-size:10.5px;padding:1px 6px}}
 .mine .mw-l{font-style:normal}
 @media (max-width:400px){.card .mine .mw-l{display:none}}
+
+/* ===== 12/22 세부 정리 ===== */
+/* 1. 로그인: 로고·제목 크게 */
+.lcard .lg-logo{height:118px;margin:0 auto 14px}
+.lcard h2{font-size:30px;margin:0 0 22px}
+@media (max-width:560px){.lcard .lg-logo{height:96px}.lcard h2{font-size:26px;margin-bottom:18px}}
+/* 2. 머리글 크게 가운데 */
+.hero{text-align:center}
+.hero h1{font-size:38px}
+.hero p{font-size:17px}
+@media (max-width:560px){.hero h1{font-size:28px}.hero p{font-size:14.5px}}
+/* 2-2. 희망가 접수 배너: 가운데 정렬 */
+.sched.sched-c{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:20px 18px 22px}
+.sched-c .sc-t{font-size:23px;font-weight:900}
+.sched-c .sc-s{font-size:14px;opacity:.9}
+.sched-c .sc-dd{margin-top:6px;font-size:21px;font-weight:800}
+.sched-c .sc-dd em{font-style:normal;color:#ffe08a;font-size:30px;font-weight:900;margin:0 2px}
+.sched-c .sc-date{font-size:17px;font-weight:700;opacity:.95;font-variant-numeric:tabular-nums}
+@media (max-width:560px){.sched-c .sc-t{font-size:18px}.sched-c .sc-s{font-size:12.5px}.sched-c .sc-dd{font-size:17px}.sched-c .sc-dd em{font-size:24px}.sched-c .sc-date{font-size:15px}}
+/* 3. 물품 이름: 낱말 중간에서 끊지 않고 줄 길이를 고르게 */
+.cname{word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance}
+.cname{text-wrap:wrap}
+.cname .nl{display:inline-block;max-width:100%}
+.hero #livePromo,.hero #notice,.hero .filters{text-align:left}
+.hero p,.sched-c .sc-s{word-break:keep-all}
