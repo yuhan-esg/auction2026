@@ -875,5 +875,35 @@ body.mg-pop .admin-tag{display:none}
 .lv-detail{padding:14px 16px;line-height:1.75}
 .lv-detail{word-break:keep-all}
 .lv-detail i{font-style:normal;display:inline-block}
-.lv-go{display:block;text-align:center;background:var(--red);font-size:17px;padding:14px}
-a.btn.lv-go,a.btn.lv-go:visited{color:#fff;text-decoration:none;margin-top:12px;border-color:#9c1c1c;box-shadow:0 4px 0 #8e1a1a}
+.lv-go2{display:block;text-align:center;background:var(--red);font-size:17px;padding:14px}
+a.btn.lv-go2,a.btn.lv-go2:visited{color:#fff;text-decoration:none;margin-top:12px;border-color:#9c1c1c;box-shadow:0 4px 0 #8e1a1a}
+/* 라이브 예고: 가운데 정렬 큰 카운트다운 */
+.lv-promo.lv-big{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:24px 18px 26px}
+.lv-big h3{margin:0;font-size:28px;font-weight:900;line-height:1.25}
+.lvb-cd{display:flex;align-items:baseline;justify-content:center;gap:4px;font-variant-numeric:tabular-nums;line-height:1.1}
+.lvb-cd .lbl{font-size:22px;font-weight:800;margin-right:8px}
+.lvb-cd b{font-size:40px;font-weight:900;color:#ffe08a}
+.lvb-cd span{font-size:20px;font-weight:800;opacity:.9}
+.lvb-cd b.soon{font-size:26px}
+.lvb-when{font-size:20px;font-weight:700;opacity:.95;font-variant-numeric:tabular-nums}
+.lvb-go{margin-top:6px;background:#fffdf8;color:var(--green);border:2.5px solid var(--line);border-radius:999px;padding:11px 24px;font-size:16px;font-weight:900;cursor:pointer;box-shadow:0 4px 0 rgba(0,0,0,.25)}
+.lvb-go:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.25)}
+@media (max-width:560px){
+  .lv-promo.lv-big{gap:8px;padding:20px 14px}
+  .lv-big h3{font-size:20px}
+  .lvb-cd .lbl{font-size:16px;margin-right:6px}
+  .lvb-cd b{font-size:28px}
+  .lvb-cd span{font-size:15px}
+  .lvb-when{font-size:15px}
+  .lvb-go{font-size:14px;padding:10px 18px}
+}
+/* 라이브 경매 물품 구분선 */
+.live-sec{margin-top:34px;scroll-margin-top:86px}
+.sec-div{display:flex;align-items:center;gap:12px;margin:0 0 16px;flex-wrap:wrap}
+.sec-div::after{content:"";flex:1;min-width:40px;border-top:2.5px dashed #c9d9b8;order:3}
+.sec-div b{font-size:22px;font-weight:900;color:var(--ink)}
+.sec-div span{font-size:15px;font-weight:700;color:var(--muted)}
+@media (max-width:560px){.live-sec{margin-top:26px}.sec-div b{font-size:18px}.sec-div span{font-size:13px}}
+/* 모바일: 배너 제목·카드 시작가 줄바꿈 정리 */
+.sched-c .sc-t{word-break:keep-all}
+@media (max-width:560px){.sched-c .sc-t{font-size:17px}.price.pre{font-size:14.5px;white-space:nowrap;letter-spacing:-.2px}}

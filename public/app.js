@@ -193,10 +193,13 @@ function renderList(app) {
   if (app.dataset.view !== "list") {
     app.dataset.view = "list";
     app.innerHTML = `<div class="wrap"><section class="hero"><h1>마음을 나누는 <em>유한 경매</em></h1><p>임직원이 기부한 물품을 경매로 나눕니다. 수익금은 전액 기부됩니다.</p>
-      <div id="sched"></div><div id="livePromo"></div><div id="notice"></div><div class="filters" id="filters"></div></section><div class="grid" id="grid"></div></div>`;
+      <div id="sched"></div><div id="livePromo"></div><div id="notice"></div><div class="filters" id="filters"></div></section><div class="grid" id="grid"></div>
+      <section class="live-sec hidden" id="liveSec"><div class="sec-div"><b>🔴 라이브 경매 물품</b><span id="liveSecWhen"></span></div><div class="grid" id="gridLive"></div></section></div>`;
   }
-  // 라이브 품목은 목록에 넣지 않고, 위 '라이브 방송' 카드의 썸네일로만 들어감
-  const rows = S.items.map((it) => [it, st(it)]).filter(([it]) => !it.live);
+  // 온라인 경매 물품은 위 목록, 라이브 경매 물품은 구분선 아래 따로
+  const all = S.items.map((it) => [it, st(it)]);
+  const rows = all.filter(([it]) => !it.live);
+  const liveRows = all.filter(([it]) => it.live);
   $("#sched").innerHTML = schedBanner();
   renderPromo();
   renderNotice();
@@ -214,8 +217,16 @@ function renderList(app) {
   if (!rows.length || !shown.length) {
     grid.dataset.sig = "";
     grid.innerHTML = `<div class="center" style="grid-column:1/-1">${rows.length ? "해당하는 물품이 없습니다." : "아직 등록된 물품이 없습니다."}</div>`;
-    return;
+  } else fillGrid(grid, shown);
+  // 라이브 경매 물품: '전체'에서는 모두, '내 관심'에서는 관심 누른 것만
+  const liveShown = S.filter === "all" ? liveRows : S.filter === "mine" ? liveRows.filter(([, s]) => s.pre && s.liked) : [];
+  $("#liveSec").classList.toggle("hidden", !liveShown.length);
+  if (liveShown.length) {
+    $("#liveSecWhen").textContent = S.live?.at ? `${startWhen(S.live.at)} 방송` : "";
+    fillGrid($("#gridLive"), liveShown);
   }
+}
+function fillGrid(grid, shown) {
   const sig = shown.map(([it]) => `${it.id}:${it.imgVer}`).join("|");
   if (grid.dataset.sig !== sig) {
     grid.dataset.sig = sig;
@@ -230,18 +241,21 @@ function renderList(app) {
     const c = grid.querySelector(`.card[data-id="${CSS.escape(it.id)}"]`); if (!c) continue;
     c.classList.toggle("closed", s.closed);
     nameBreak($(".cname", c), it.name);
-    $(".bslot", c).innerHTML = badge(it, s, true); // 목록에서는 라이브 딱지 생략 (위 예고 카드에 있음)
+    const lvNow = it.live && S.live?.on && S.live.item?.id === it.id && !s.closed;
+    $(".bslot", c).innerHTML = it.live ? (s.closed ? badge(it, s, true) : lvNow ? `<span class="badge b-soon">지금 경매 중</span>` : "") : badge(it, s, true);
     const stamp = $(".stamp", c); stamp.classList.toggle("hidden", !s.closed); stamp.classList.toggle("gray", !s.sold);
     stamp.firstElementChild.textContent = s.sold ? "낙찰완료" : "유찰";
-    $(".plabel", c).textContent = s.pre ? "" : s.closed ? (s.sold ? "낙찰가" : "시작가") : it.top ? "현재 최고가" : "시작가";
+    const lvPrice = it.live && !s.pre && !s.closed; // 라이브 물품: 방송 전에는 시작가만
+    $(".plabel", c).textContent = s.pre ? "" : s.closed ? (s.sold ? "낙찰가" : "시작가") : lvNow && it.top ? "현재 최고가" : it.top && !it.live ? "현재 최고가" : "시작가";
     $(".plabel", c).classList.toggle("hidden", s.pre);
-    const pe = $(".price", c), p = it.top ? it.top.amount : it.start;
-    pe.textContent = s.pre ? preStartText(it) : won(p);
+    const pe = $(".price", c), p = it.top && (!it.live || lvNow || s.closed) ? it.top.amount : it.start;
+    pe.textContent = s.pre ? preStartText(it) : lvPrice && !lvNow && !it.start ? "미정" : won(p);
     pe.classList.toggle("pre", s.pre);
     if (!s.pre) flashIfChanged(pe, "l:" + it.id, p);
-    $(".cnt", c).textContent = s.pre ? `관심 ${it.wishCount}명` : `입찰 ${it.bidCount}건`;
-    const cd = $(".cd", c); cd.dataset.end = it.endAt; updateCd(cd);
-    $(".tagslot", c).innerHTML = s.pre ? (s.liked ? `<span class="mine">관심 있어요</span>` : "") : s.mineTop ? `<span class="mine">${s.closed ? "내가 낙찰" : "내가 최고가"}</span>` : s.mineIn && !s.closed ? `<span class="mine out">더 높은 입찰 발생</span>` : "";
+    $(".cnt", c).textContent = s.pre ? `관심 ${it.wishCount}명` : it.live ? (s.closed ? "" : "라이브 경매") : `입찰 ${it.bidCount}건`;
+    const cd = $(".cd", c);
+    if (it.live) { delete cd.dataset.end; cd.textContent = ""; } else { cd.dataset.end = it.endAt; updateCd(cd); }
+    $(".tagslot", c).innerHTML = s.pre ? (s.liked ? `<span class="mine">관심 있어요</span>` : "") : s.mineTop ? `<span class="mine">${s.closed ? "내가 낙찰" : "내가 최고가"}</span>` : s.mineIn && !s.closed && !it.live ? `<span class="mine out">더 높은 입찰 발생</span>` : "";
   }
 }
 // 물품 이름이 두 줄이 될 때 낱말 덩어리 기준으로 자연스럽게 나눔
@@ -440,7 +454,7 @@ function renderItem(app, id) {
     if (area.dataset.mode !== mode) {
       area.dataset.mode = mode;
       // 방송 중에는 안내 박스 없이 '라이브 들어가기' 버튼만
-      area.innerHTML = lv.on ? `<a class="btn lv-go" href="#live">▶ 라이브 들어가기</a>` : `<div class="lv-detail"><b>🔴 라이브 방송 경매 품목이에요</b><br>${lv.at ? `<i>${esc(startWhen(lv.at))}부터</i> <i>라이브 경매에서 판매할 예정이에요!</i>` : "라이브 경매에서 판매할 예정이에요!"}</div>
+      area.innerHTML = lv.on ? `<a class="btn lv-go2" href="#live">▶ 라이브 들어가기</a>` : `<div class="lv-detail"><b>🔴 라이브 방송 경매 품목이에요</b><br>${lv.at ? `<i>${esc(startWhen(lv.at))}부터</i> <i>라이브 경매에서 판매할 예정이에요!</i>` : "라이브 경매에서 판매할 예정이에요!"}</div>
 `;
     }
     return;
@@ -618,31 +632,22 @@ function renderPromo() {
       <a class="lv-go" href="#live"><b>▶ 라이브 들어가기</b><small>영상 보면서 손들기로 입찰해요</small></a></div>`;
     return;
   }
-  const n = lv.queue.length, show = lv.queue.slice(0, 3);
-  const price = (q) => (q.state === "sold" ? `<i class="pre">낙찰 </i>${won(q.final)}` : q.state === "pass" ? "유찰" : `<i class="pre">시작가 </i>${q.start > 0 ? won(q.start) : "미정"}`);
-  // 방송은 하루뿐이라 작게: 왼쪽 안내 + 오른쪽 사진 카드 2~3개
-  el.innerHTML = `<div class="lv-promo lv-mini">
-    <div class="lvm-l">
-      <div><span class="lv-k"><i></i>라이브 경매 예고</span></div>
-      <h3>라이브 방송으로도 만나요!</h3>
-      <div class="lv-when">${lv.at ? esc(fmtDTfull(lv.at)) : "방송 시간 미정"}</div>
-      <div class="lvm-cd" id="lvCd"><span class="lbl">방송까지</span><b data-k="d">0</b><span>일</span><b data-k="h">00</b><span>:</span><b data-k="m">00</b><span>:</span><b data-k="s">00</b></div>
-    </div>
-    <div class="lvm-r">${show.map((q) => `<button class="lvm-card" data-id="${esc(q.id)}" title="${esc(q.name)}">
-        <span class="ph">${thumbTag(q, "ci")}${q.state === "sold" ? `<span class="tag">낙찰</span>` : q.state === "pass" ? `<span class="tag gray">유찰</span>` : ""}</span>
-        <span class="nm">${esc(q.name)}</span><span class="pr">${price(q)}</span></button>`).join("")}
-      ${n > 3 ? `<button class="lvm-all" id="lvMore">${S.promoOpen ? "접기<br>▴" : `+${n - 3}<br><small>전체 보기</small>`}</button>` : ""}</div>
-    ${S.promoOpen ? `<div class="lv-list lvm-list">${lv.queue.map((q) => `<button class="lv-row lvm-row" data-id="${esc(q.id)}">${thumbTag(q)}<div class="n">${esc(q.name)}</div><div class="sp">${price(q)}</div></button>`).join("")}</div>` : ""}
+  // 방송 전: 가운데 정렬 큰 카운트다운 + 라이브 물품으로 내려가는 버튼
+  el.innerHTML = `<div class="lv-promo lv-big">
+    <span class="lv-k"><i></i>라이브 경매 예고</span>
+    <h3>라이브 방송으로도 만나요!</h3>
+    <div class="lvb-cd" id="lvCd"><span class="lbl">방송까지</span><b data-k="d">0</b><span>일</span><b data-k="h">00</b><span>:</span><b data-k="m">00</b><span>:</span><b data-k="s">00</b></div>
+    <div class="lvb-when">${lv.at ? esc(fmtDTfull(lv.at)) : "방송 시간 미정"}</div>
+    <button class="lvb-go" id="lvGo">라이브 방송 물품 보러가기 ↓</button>
   </div>`;
-  if ($("#lvMore")) $("#lvMore").onclick = () => { S.promoOpen = !S.promoOpen; renderPromo(); };
-  $$(".lvm-card,.lvm-row", el).forEach((b) => (b.onclick = () => (location.hash = "item-" + b.dataset.id)));
+  $("#lvGo").onclick = () => { const t = $("#liveSec"); if (t && !t.classList.contains("hidden")) t.scrollIntoView({ behavior: "smooth", block: "start" }); else { S.filter = "all"; render(); setTimeout(() => $("#liveSec")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); } };
   tickLive();
 }
 function tickLive() {
   const cd = $("#lvCd");
   if (cd && S.live && S.live.at) {
     const l = S.live.at - now();
-    if (l <= 0) cd.outerHTML = `<div class="lvm-cd"><b class="soon">곧 방송이 시작돼요!</b></div>`;
+    if (l <= 0) cd.outerHTML = `<div class="lvb-cd"><b class="soon">곧 방송이 시작돼요!</b></div>`;
     else { const t = splitTime(l); $$("b", cd).forEach((b) => (b.textContent = b.dataset.k === "d" ? t.d : pad(t[b.dataset.k]))); }
   }
   if (route().v === "live" && S.live && S.live.phase === "countdown") updateLive();
