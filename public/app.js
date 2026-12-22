@@ -532,14 +532,14 @@ function raiseLabel(v) {
 }
 function renderWish(area, it, s) {
   const open = wishOpen();
-  const mode = "like:" + open + ":" + s.liked + ":" + it.wishCount;
+  const mode = "like:" + open + ":" + s.liked + ":" + it.wishCount + ":" + (it.live ? S.live?.at : "");
   if (area.dataset.mode === mode) return;
   area.dataset.mode = mode;
   if (!open) {
     area.innerHTML = `<div class="closedbox none"><b>⏳ 곧 경매가 시작돼요</b><div style="font-size:13px;margin-top:4px;opacity:.9">${esc(fmtDTfull(S.schedule.startAt))}에 경매가 시작되면 입찰할 수 있어요.</div></div>`;
     return;
   }
-  area.innerHTML = `<div class="likebox ${s.liked ? "on" : ""}">${S.schedule.startAt ? `<div class="lk-when"><i>⏰ ${startWhen(S.schedule.startAt)}부터</i> <i>입찰할 수 있어요!</i></div>` : ""}
+  area.innerHTML = `<div class="likebox ${s.liked ? "on" : ""}">${it.live ? (S.live?.at ? `<div class="lk-when"><i>⏰ ${startWhen(S.live.at)}부터</i> <i>라이브 경매에서 판매할 예정이에요!</i></div>` : "") : S.schedule.startAt ? `<div class="lk-when"><i>⏰ ${startWhen(S.schedule.startAt)}부터</i> <i>입찰할 수 있어요!</i></div>` : ""}
     <button class="likebtn" id="likeBtn" aria-pressed="${s.liked}"><span class="hrt">${s.liked ? "♥" : "♡"}</span><span>${s.liked ? "관심 있어요!" : "이 물품에 관심 있어요!"}</span></button></div>`;
   $("#likeBtn").onclick = async () => {
     const on = !s.liked;
