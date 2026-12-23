@@ -617,6 +617,8 @@ function onLiveMsg(d) {
     $(`#lvMsgs [data-id="${d.id}"]`)?.remove();
   } else if (d.type === "chatreload") {
     if (route().v === "live") loadChat();
+  } else if (d.type === "kicked") {
+    if (S.me && (d.pids || []).includes(S.me.pid)) { S.me = null; saveMe(null); render(); }
   }
 }
 // 목록 맨 위 예고 카드

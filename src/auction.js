@@ -13,6 +13,18 @@ const json = (data, status = 200, headers = {}) =>
   });
 const err = (status, message, extra = {}) => json({ error: message, ...extra }, status);
 
+// 사번 = 입사연도 2자리 + 입사 순번 4자리. 같은 숫자 반복(111111)·연속 숫자(123456) 같은 장난 입력은 막음
+function validEmp(e) {
+  if (!/^\d{6}$/.test(e)) return false;
+  if (/^(\d)\1{5}$/.test(e)) return false; // 000000, 111111 …
+  if ("0123456789".includes(e) || "9876543210".includes(e)) return false; // 123456, 654321 …
+  const yy = Number(e.slice(0, 2)), seq = Number(e.slice(2));
+  const nowYY = new Date(Date.now() + 9 * 3600e3).getUTCFullYear() % 100;
+  if (!(yy >= 60 || yy <= nowYY)) return false; // 입사연도: 1960년 이후 ~ 올해
+  if (seq === 0) return false; // 순번 0000은 없음
+  if (/^(\d\d)\1\1$/.test(e)) return false; // 121212 같은 반복
+  return true;
+}
 const maskEmp = (e) => (e ? "**" + String(e).slice(-4) : ""); // 사번 뒤 4자리만 보임 (전체 사번은 관리자 낙찰 명단에서)
 const maskPhone = (p) => {
   const d = String(p || "").replace(/\D/g, "");
@@ -109,6 +121,10 @@ export class Auction extends DurableObject {
     this.addColumn("items", "live_state", "TEXT"); // wait | later | sold | pass
     this.run(`CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, emp TEXT, pid TEXT, kind TEXT, text TEXT, item_id TEXT, amount INTEGER, del INTEGER DEFAULT 0)`);
     this.run(`CREATE TABLE IF NOT EXISTS chat_mute(emp TEXT PRIMARY KEY, until INTEGER)`);
+    // 가입 순서: 사번별 첫 로그인 시각 (로그인 기기 정리와 상관없이 남김). 예전 기록은 남아 있는 로그인 중 가장 이른 시각으로 채움
+    this.run(`CREATE TABLE IF NOT EXISTS members(emp TEXT PRIMARY KEY, first_at INTEGER)`);
+    this.run(`INSERT OR IGNORE INTO members(emp, first_at) SELECT emp, MIN(created_at) FROM sessions GROUP BY emp`);
+    this.run(`INSERT OR IGNORE INTO members(emp, first_at) SELECT emp, MIN(at) FROM bids GROUP BY emp`);
     this.addColumn("chat", "tone", "TEXT"); // 매니저 안내 색: intro(물품 소개) | start | cd(카운트다운)
     if (this.getSetting("live_at") === null) this.setSetting("live_at", LIVE_DEFAULT_AT);
   }
@@ -371,6 +387,7 @@ export class Auction extends DurableObject {
     const emp = String(b.emp || "").trim();
     const phone = String(b.phone || "").replace(/\D/g, "");
     if (!/^\d{6}$/.test(emp)) return err(400, "사번 6자리를 정확히 입력해 주세요.");
+    if (!validEmp(emp) && !this.adminUsers().has(emp)) return err(400, "올바른 사번 양식이 아닙니다. 경매 담당자에게 문의 바랍니다.");
     if (!/^01[016789]\d{7,8}$/.test(phone)) return err(400, "휴대폰 번호를 정확히 입력해 주세요.");
     if (b.agree !== true) return err(400, "개인정보 수집에 동의해 주세요.");
     // 회사에서는 여러 명이 같은 인터넷 주소를 쓰므로 주소당 한도는 넉넉하게, 사번당 한도는 따로
@@ -403,6 +420,7 @@ export class Auction extends DurableObject {
     const token = randHex(24);
     const pid = (await sha256Hex(this.getSetting("pid_salt") + ":" + emp)).slice(0, 16);
     this.run(`INSERT INTO sessions(token,emp,phone,pid,created_at,is_admin,pin_sig) VALUES(?,?,?,?,?,?,?)`, token, emp, phone, pid, Date.now(), isAdmin ? 1 : 0, isAdmin ? this._curPinSig : "");
+    this.run(`INSERT OR IGNORE INTO members(emp, first_at) VALUES(?,?)`, emp, Date.now());
     // 한 사번당 로그인 기기는 최근 5개까지만 유지
     this.run(`DELETE FROM sessions WHERE emp=? AND token NOT IN (SELECT token FROM sessions WHERE emp=? ORDER BY created_at DESC LIMIT 5)`, emp, emp);
     return json({ token, emp, pid, phone: maskPhone(phone), isAdmin });
@@ -1076,7 +1094,7 @@ export class Auction extends DurableObject {
         for (const e of emps) {
           if (this.first(`SELECT 1 AS x FROM sessions WHERE emp=? AND phone NOT LIKE '0100000%'`, e)) continue; // 실제 사람이 같은 사번을 쓰면 건드리지 않음
           this.run(`DELETE FROM chat WHERE emp=?`, e);
-          this.run(`DELETE FROM chat_mute WHERE emp=?`, e);
+          this.run(`DELETE FROM chat_mute WHERE emp=?`, e); this.run(`DELETE FROM members WHERE emp=?`, e);
           this.run(`DELETE FROM wishes WHERE emp=?`, e);
           this.run(`DELETE FROM bids WHERE emp=? AND item_id IN (SELECT id FROM items WHERE settled_at IS NULL)`, e);
         }
@@ -1085,6 +1103,34 @@ export class Auction extends DurableObject {
         this.sendAll(JSON.stringify({ type: "chatreload" }));
         this.broadcast(); this.sendLive();
         return json({ ok: true, removed: emps.length });
+      }
+      if (p === "/kick" && m === "POST") { // 강퇴: 이 사번의 로그인·관심·채팅·진행 중 입찰·가입 기록을 지움 (다시 들어오려면 새로 입력)
+        const b = await request.json().catch(() => ({}));
+        const emps = [...new Set((Array.isArray(b.emps) ? b.emps : [b.emp]).map((e) => String(e || "")).filter((e) => /^\d{6}$/.test(e)))];
+        if (!emps.length) return err(400, "강퇴할 사번이 없어요.");
+        const admins = this.adminUsers();
+        const skipped = [], done = [], pids = [];
+        for (const e of emps) {
+          if (admins.has(e) || e === sess.emp) { skipped.push(e); continue; }
+          const wonItems = this.items().filter((it) => it.settled_at && this.topBid(it.id, it.end_at)?.emp === e);
+          if (wonItems.length) { skipped.push(e); continue; } // 이미 낙찰된 사람은 결과가 바뀌므로 지우지 않음
+          pids.push(...this.all(`SELECT DISTINCT pid FROM sessions WHERE emp=?`, e).map((r) => r.pid));
+          this.run(`DELETE FROM sessions WHERE emp=?`, e);
+          this.run(`DELETE FROM members WHERE emp=?`, e);
+          this.run(`DELETE FROM wishes WHERE emp=?`, e);
+          this.run(`DELETE FROM chat WHERE emp=?`, e);
+          this.run(`DELETE FROM chat_mute WHERE emp=?`, e);
+          this.run(`DELETE FROM bids WHERE emp=? AND item_id IN (SELECT id FROM items WHERE settled_at IS NULL)`, e);
+          done.push(e);
+        }
+        if (done.length) {
+          this.audit(sess, "강퇴", null, `사번 ${done.join(", ")}`);
+          this.sendAll(JSON.stringify({ type: "kicked", pids }));
+          this.sendAll(JSON.stringify({ type: "chatreload" }));
+          await this.scheduleAlarm();
+          this.broadcast(); this.sendLive();
+        }
+        return json({ ok: true, removed: done, skipped });
       }
       if (p === "/purge-personal" && m === "POST") {
         this.run(`UPDATE bids SET phone=NULL`);
@@ -1156,14 +1202,16 @@ export class Auction extends DurableObject {
     const tops = {};
     for (const it of Object.values(items)) tops[it.id] = this.topBid(it.id, it.end_at);
     const people = new Map();
+    for (const r of this.all(`SELECT emp, first_at FROM members ORDER BY first_at ASC, emp ASC`)) people.set(r.emp, { emp: r.emp, phone: "", first: r.first_at });
     for (const r of this.all(`SELECT emp, phone, created_at FROM sessions ORDER BY created_at ASC`)) {
       const p = people.get(r.emp) || { emp: r.emp, phone: "", first: r.created_at };
       if (r.phone) p.phone = r.phone; people.set(r.emp, p);
     }
+    let seq = 0; for (const p of people.values()) p.seq = ++seq; // 가입 순번
     const bidsBy = new Map();
     for (const b of this.all(`SELECT emp, phone, item_id, MAX(amount) AS mine FROM bids GROUP BY emp, item_id`)) {
       if (!items[b.item_id]) continue;
-      if (!people.has(b.emp)) people.set(b.emp, { emp: b.emp, phone: b.phone || "", first: 0 });
+      if (!people.has(b.emp)) people.set(b.emp, { emp: b.emp, phone: b.phone || "", first: 0, seq: people.size + 1 });
       else if (!people.get(b.emp).phone && b.phone) people.get(b.emp).phone = b.phone;
       (bidsBy.get(b.emp) || bidsBy.set(b.emp, []).get(b.emp)).push(b);
     }
@@ -1172,17 +1220,17 @@ export class Auction extends DurableObject {
     const rows = [];
     for (const p of people.values()) {
       const list = bidsBy.get(p.emp) || [];
-      if (!list.length) { rows.push({ emp: p.emp, phone: fmtPhone(p.phone), item: null, state: "none", amount: null, mine: null, sms: null }); continue; }
+      if (!list.length) { rows.push({ seq: p.seq, joined: p.first, emp: p.emp, phone: fmtPhone(p.phone), item: null, state: "none", amount: null, mine: null, sms: null }); continue; }
       for (const b of list) {
         const it = items[b.item_id], top = tops[it.id], closed = now >= it.end_at;
         const isTop = top && top.emp === p.emp;
         const state = closed ? (isTop ? "won" : "lost") : isTop ? "leading" : "outbid";
-        rows.push({ emp: p.emp, phone: fmtPhone(p.phone), item: { id: it.id, no: it.no, name: it.name }, state,
+        rows.push({ seq: p.seq, joined: p.first, emp: p.emp, phone: fmtPhone(p.phone), item: { id: it.id, no: it.no, name: it.name }, state,
           amount: top ? top.amount : it.start_price, mine: b.mine, sms: state === "won" ? lastSms[it.id] || "none" : null });
       }
     }
-    const order = { won: 0, leading: 1, outbid: 2, lost: 3, none: 4 };
-    rows.sort((a, b) => order[a.state] - order[b.state] || (a.item?.no || 0) - (b.item?.no || 0) || a.emp.localeCompare(b.emp));
+    rows.sort((a, b) => a.seq - b.seq || (a.item?.no || 0) - (b.item?.no || 0)); // 가입 순서대로
+    const admins = this.adminUsers(); for (const r of rows) r.admin = admins.has(r.emp);
     return rows;
   }
 
@@ -1198,8 +1246,8 @@ export class Auction extends DurableObject {
     if (type === "roster") {
       const L = { won: "낙찰완료", leading: "진행중 · 최고가", outbid: "진행중 · 추월됨", lost: "미낙찰", none: "입찰 없음" };
       const SM = { preview: "미리보기", sent: "발송완료", failed: "실패", none: "기록 없음" };
-      rows = [["번호", "사번", "휴대폰", "물품명", "상태", "낙찰가/현재가", "내 최고 입찰가"]];
-      this.roster().forEach((r, i) => rows.push([i + 1, r.emp, r.phone, r.item ? r.item.name : "", L[r.state], r.amount ?? "", r.mine ?? ""]));
+      rows = [["가입 순번", "가입 시각(KST)", "사번", "휴대폰", "물품명", "상태", "낙찰가/현재가", "내 최고 입찰가"]];
+      this.roster().forEach((r) => rows.push([r.seq, dt(r.joined), r.emp, r.phone, r.item ? r.item.name : "", L[r.state], r.amount ?? "", r.mine ?? ""]));
     } else if (type === "wishes") {
       rows = [["번호", "물품명", "사번", "희망가(0은 관심만)", "등록시각(KST)"]];
       for (const r of this.all(`SELECT i.no,i.name,w.emp,w.amount,w.at FROM wishes w JOIN items i ON i.id=w.item_id ORDER BY i.no, w.amount DESC`))
@@ -1219,19 +1267,24 @@ export class Auction extends DurableObject {
         p.last = r.created_at; p.phone = r.phone || p.phone; p.admin = p.admin || r.is_admin === 1;
         people.set(r.emp, p);
       }
-      for (const [emp, p] of [...people].sort((a, b) => a[0].localeCompare(b[0])))
+      const firstAt = Object.fromEntries(this.all(`SELECT emp, first_at FROM members`).map((r) => [r.emp, r.first_at]));
+      for (const [emp, p] of people) p.first = firstAt[emp] || p.first;
+      for (const [emp, p] of [...people].sort((a, b) => a[1].first - b[1].first || a[0].localeCompare(b[0])))
         rows.push([emp, fmtPhone(p.phone), dt(p.first), dt(p.last), bidCnt[emp] || 0, winCnt[emp] || 0, this.isAdminPair(emp, p.phone || "") ? "O" : ""]);
     } else if (type === "bids") {
       rows = [["번호", "물품명", "사번", "연락처", "입찰가", "입찰시각(KST)"]];
       for (const r of this.all(`SELECT i.no,i.name,b.emp,b.phone,b.amount,b.at FROM bids b JOIN items i ON i.id=b.item_id ORDER BY i.no, b.amount DESC`))
         rows.push([r.no, r.name, r.emp, fmtPhone(r.phone), r.amount, dt(r.at)]);
     } else {
-      // 낙찰 결과: 번호/기부자/물품명/시작가/낙찰가/낙찰자 사번/낙찰자 휴대폰 (라이브 낙찰 포함)
-      rows = [["번호", "기부자", "물품명", "시작가", "낙찰가", "낙찰자 사번", "낙찰자 휴대폰"]];
-      for (const it of this.items()) {
+      // 낙찰 결과: '2026 기부품 리스트' 양식 열 순서 그대로 (회사 정보 칸은 비워 둠) + 낙찰자 사번·휴대폰
+      rows = [["순번", "구분", "사업(본)부", "부서명", "직위", "성명", "기부품", "일자", "경매/바자회", "정가", "중고가", "경매 시작가(원)", "호가", "낙찰가(원)/판매가(원)", "가격조사", "상세내용", "인원", "물품", "낙찰자 사번", "낙찰자 휴대폰"]];
+      const md = (ms) => { const d = new Date(ms + 9 * 3600e3); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; };
+      for (const it of [...this.items()].sort((x, y) => x.no - y.no)) {
         const s = this.summary(it);
         const top = s.status === "sold" ? this.topBid(it.id, it.end_at) : null;
-        rows.push([it.no, it.donor || "", it.name, it.start_price || 0, top ? top.amount : s.status === "unsold" ? "유찰" : "진행중", top ? top.emp : "", top ? fmtPhone(top.phone) : ""]);
+        const day = it.is_live ? (s.status === "sold" || s.status === "unsold" ? md(it.end_at) : "라이브") : md(it.end_at);
+        rows.push([it.no, "", "", "", "", it.donor || "", it.name, day, it.is_live ? "경매(라이브)" : "경매", "", "", it.start_price || 0, it.step || "",
+          top ? top.amount : s.status === "unsold" ? "유찰" : "진행중", "", (it.description || "").replace(/\s*\n\s*/g, " / "), "", "", top ? top.emp : "", top ? fmtPhone(top.phone) : ""]);
       }
     }
     const csv = "﻿" + rows.map((r) => r.map(q).join(",")).join("\r\n");

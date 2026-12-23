@@ -374,9 +374,9 @@ function buildRoster() {
     <div class="row"><button class="btn ghost sm" id="cpP">낙찰자 번호 복사</button><button class="btn sm" id="dlAll">전체 명단 엑셀(CSV) 받기</button></div>
   </div>
   <div class="tscroll"><table class="t" id="rtable"><thead><tr>
-    <th data-k="i">번호</th><th data-k="emp">사번</th><th data-k="phone">휴대폰 번호</th><th data-k="item">물품명</th><th data-k="state">상태</th><th data-k="amount">낙찰가/현재가</th>
-  </tr></thead><tbody id="rbody"><tr><td colspan="7" style="color:var(--muted)">불러오는 중…</td></tr></tbody></table></div>
-  <p style="font-size:12px;color:var(--muted)">열 제목을 누르면 정렬돼요. 한 사람이 여러 물품에 입찰했다면 물품마다 한 줄씩 보여요.</p>`;
+    <th data-k="seq">가입 순번</th><th data-k="joined">가입 시각</th><th data-k="emp">사번</th><th data-k="phone">휴대폰 번호</th><th data-k="item">물품명</th><th data-k="state">상태</th><th data-k="amount">낙찰가/현재가</th><th></th>
+  </tr></thead><tbody id="rbody"><tr><td colspan="9" style="color:var(--muted)">불러오는 중…</td></tr></tbody></table></div>
+  <p style="font-size:12px;color:var(--muted)">처음 로그인한 순서대로 보여요. 열 제목을 누르면 정렬돼요. 한 사람이 여러 물품에 입찰했다면 물품마다 한 줄씩 보여요.</p>`;
   $$("#rtable th[data-k]").forEach((th) => (th.onclick = () => { const k = th.dataset.k; A.rsort = { k, dir: A.rsort.k === k ? -A.rsort.dir : 1 }; drawRoster(); }));
   $("#dlAll").onclick = async () => {
     try {
@@ -402,7 +402,8 @@ function drawRoster() {
   const cnt = (k) => (k === "all" ? all.length : all.filter((r) => RS[r.state][1] === k).length);
   $("#rfilters").innerHTML = F.map(([k, l]) => `<button class="chip ${A.rf === k ? "on" : ""}" data-rf="${k}">${l} <span style="opacity:.7">${cnt(k)}</span></button>`).join("");
   $$("#rfilters [data-rf]").forEach((b) => (b.onclick = () => { A.rf = b.dataset.rf; drawRoster(); }));
-  let rows = all.map((r, i) => ({ ...r, i: i + 1 })).filter((r) => A.rf === "all" || RS[r.state][1] === A.rf);
+  const seen = new Set();
+  let rows = all.map((r, i) => { const first = !seen.has(r.emp); seen.add(r.emp); return { ...r, i: i + 1, first }; }).filter((r) => A.rf === "all" || RS[r.state][1] === A.rf);
   const { k, dir } = A.rsort;
   if (k) {
     const val = (r) => k === "item" ? (r.item ? r.item.name : "") : k === "state" ? Object.keys(RS).indexOf(r.state) : k === "sms" ? (r.sms || "") : r[k] ?? "";
@@ -410,11 +411,21 @@ function drawRoster() {
   }
   $$("#rtable th[data-k]").forEach((th) => { th.dataset.dir = th.dataset.k === k ? (dir > 0 ? "▲" : "▼") : ""; });
   $("#rbody").innerHTML = rows.map((r) => `<tr>
-    <td class="num">${r.i}</td><td class="num">${esc(r.emp)}</td><td class="num">${esc(r.phone || "-")}</td>
+    <td class="num">${r.seq ?? "-"}</td><td class="num">${r.joined ? fmtDT(r.joined) : "-"}</td><td class="num">${esc(r.emp)}</td><td class="num">${esc(r.phone || "-")}</td>
     <td>${r.item ? esc(r.item.name) : `<span style="color:var(--muted)">-</span>`}</td>
     <td><span class="st st-${RS[r.state][1]}">${RS[r.state][0]}</span></td>
-    <td class="num">${r.amount != null ? won(r.amount) : "-"}</td></tr>`).join("")
-    || `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px">해당하는 사람이 없어요.</td></tr>`;
+    <td class="num">${r.amount != null ? won(r.amount) : "-"}</td>
+    <td>${r.admin ? `<span style="font-size:12px;color:var(--muted)">관리자</span>` : r.first ? `<button class="btn ghost sm" data-kick="${esc(r.emp)}" style="color:var(--red);padding:4px 10px">강퇴</button>` : ""}</td></tr>`).join("")
+    || `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:18px">해당하는 사람이 없어요.</td></tr>`;
+  $$("#rbody [data-kick]").forEach((b) => (b.onclick = async () => {
+    const e = b.dataset.kick;
+    if (!(await modal({ title: `사번 ${e} 강퇴`, body: "이 사번의 로그인, 관심, 채팅, 진행 중인 입찰, 가입 기록을 지웁니다.\n바로 로그아웃되고, 다시 들어오려면 사번과 번호를 새로 입력해야 해요.\n이미 낙찰된 사람과 관리자는 지울 수 없어요.", ok: "강퇴", danger: true }))) return;
+    try {
+      const r = await api("/api/admin/kick", { method: "POST", body: JSON.stringify({ emp: e }) });
+      toast(r.removed.length ? `사번 ${e}를 강퇴했어요` : "관리자이거나 이미 낙찰된 사람이라 지우지 않았어요");
+      loadRoster();
+    } catch (x) { toast(x.message); }
+  }));
 }
 
 /* ---------------- sms ---------------- */

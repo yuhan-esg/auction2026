@@ -30,9 +30,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 test("로그인 형식 검사", async () => {
   const { call } = setup();
   assert.equal((await call("POST", "/api/login", { emp: "12345", phone: "01012345678", agree: true })).status, 400);
-  assert.equal((await call("POST", "/api/login", { emp: "123456", phone: "0212345678", agree: true })).status, 400);
-  assert.equal((await call("POST", "/api/login", { emp: "123456", phone: "01012345678" })).status, 400);
-  const ok = await call("POST", "/api/login", { emp: "123456", phone: "010-1234-5678", agree: true });
+  assert.equal((await call("POST", "/api/login", { emp: "201234", phone: "0212345678", agree: true })).status, 400);
+  assert.equal((await call("POST", "/api/login", { emp: "201234", phone: "01012345678" })).status, 400);
+  const ok = await call("POST", "/api/login", { emp: "201234", phone: "010-1234-5678", agree: true });
   assert.equal(ok.status, 200);
   assert.match(ok.body.token, /^[0-9a-f]{48}$/);
 });
@@ -50,7 +50,7 @@ test("관리자 인증: 지정된 4명(사번+번호 일치)만", async () => {
   assert.deepEqual(await tryAs("071721", "010-9050-4601"), [true, 200]);
   assert.deepEqual(await tryAs("110771", "01054583721"), [true, 200]);
   assert.deepEqual(await tryAs("170962", "01011112222"), [false, 403], "사번 맞고 번호 틀리면 일반 참여자");
-  assert.deepEqual(await tryAs("123456", "01046233945"), [false, 403]);
+  assert.deepEqual(await tryAs("201234", "01046233945"), [false, 403]);
   const l = (await call("POST", "/api/login", { emp: "071721", phone: "01090504601", agree: true })).body;
   d.env = { ...d.env, ADMIN_USERS: "170962:01046233945" };
   assert.equal((await call("GET", "/api/admin/overview", null, { authorization: "Bearer " + l.token })).status, 403, "명단에서 빠지면 바로 권한 해제");
@@ -83,8 +83,8 @@ test("입찰 규칙: 최소가, 최고가 중복, 종료 후 차단, 낙찰, 문
   assert.equal(c.status, 200);
   const id = c.body.id;
   assert.equal(ctx.alarmAt, end, "종료 시각에 알람 예약");
-  const a = await login("111111", "01011112222");
-  const b = await login("222222", "01033334444");
+  const a = await login("211111", "01011112222");
+  const b = await login("220222", "01033334444");
 
   assert.equal((await a("POST", "/api/bid", { itemId: id, amount: 9000 })).status, 409, "시작가 미만 거절");
   assert.equal((await a("POST", "/api/bid", { itemId: id, amount: 10000 })).status, 200, "시작가 입찰");
@@ -97,7 +97,7 @@ test("입찰 규칙: 최소가, 최고가 중복, 종료 후 차단, 낙찰, 문
 
   const st = (await call("GET", "/api/state")).body;
   assert.equal(st.items[0].top.amount, 15000);
-  assert.equal(st.items[0].top.emp, "**2222", "사번 뒤 4자리만");
+  assert.equal(st.items[0].top.emp, "**0222", "사번 뒤 4자리만");
   assert.equal(st.items[0].minNext, 16000);
   assert.ok(!JSON.stringify(st).includes("0103333"), "공개 상태에 전화번호 없음");
 
@@ -106,7 +106,7 @@ test("입찰 규칙: 최소가, 최고가 중복, 종료 후 차단, 낙찰, 문
   await d.alarm();
   const ov = (await admin("GET", "/overview")).body;
   assert.equal(ov.items[0].status, "sold");
-  assert.equal(ov.items[0].winner.emp, "222222");
+  assert.equal(ov.items[0].winner.emp, "220222");
   assert.equal(ov.items[0].winner.phone, "010-3333-4444");
   assert.equal(ov.sms.length, 0, "문자 발송 기능 사용 안 함");
   assert.equal(ctx.alarmAt, null, "남은 경매 없으면 알람 해제");
@@ -123,7 +123,7 @@ test("유찰, 재오픈, 동시 입찰 순서", async () => {
   await admin("PUT", "/items/" + id, { endAt: Date.now() + 60000 });
   ov = (await admin("GET", "/overview")).body;
   assert.equal(ov.items[0].status, "live", "종료 시각을 미래로 바꾸면 다시 진행");
-  const users = await Promise.all(["300001", "300002", "300003"].map((e) => login(e)));
+  const users = await Promise.all(["170101", "170102", "170103"].map((e) => login(e)));
   const res = await Promise.all(users.map((u) => u("POST", "/api/bid", { itemId: id, amount: 1000 })));
   assert.deepEqual(res.map((r) => r.status).sort(), [200, 409, 409], "같은 금액 동시 입찰은 한 건만 성공");
 });
@@ -132,7 +132,7 @@ test("마감 직전 연장(옵션)", async () => {
   const { admin, login, call } = setup({ ...env, ANTI_SNIPE_SECONDS: "60" });
   const end = Date.now() + 10000;
   const id = (await admin("POST", "/items", { no: 1, name: "A", start: 1000, step: 100, endAt: end })).body.id;
-  const a = await login("400001");
+  const a = await login("190001");
   const r = await a("POST", "/api/bid", { itemId: id, amount: 1000 });
   assert.equal(r.body.extended, true);
   assert.ok((await call("GET", "/api/state")).body.items[0].endAt > end + 40000);
@@ -142,7 +142,7 @@ test("관리자: 입찰 취소, CSV, 개인정보 삭제, 문구 미리보기", 
   const { admin, login } = setup();
   const id = (await admin("POST", "/items", { no: 7, name: "머플러", start: 1000, step: 100, endAt: Date.now() + 60000 })).body.id;
   assert.equal((await admin("POST", "/items", { no: 7, name: "중복", start: 1, step: 1, endAt: Date.now() + 1 })).status, 409);
-  const a = await login("500001", "01055556666");
+  const a = await login("180001", "01055556666");
   await a("POST", "/api/bid", { itemId: id, amount: 1000000 });
   const bids = (await admin("GET", `/items/${id}/bids`)).body.bids;
   assert.equal(bids.length, 1);
@@ -151,10 +151,10 @@ test("관리자: 입찰 취소, CSV, 개인정보 삭제, 문구 미리보기", 
   await sleep(1001);
   assert.equal((await a("POST", "/api/bid", { itemId: id, amount: 1000 })).status, 200);
   const part = (await admin("GET", "/export.csv?type=participants")).body;
-  assert.match(part, /"500001","010-5555-6666",.*,"1","0",""/);
+  assert.match(part, /"180001","010-5555-6666",.*,"1","0",""/);
   assert.match(part, /"170962","010-4623-3945",.*"O"/);
   const csv = (await admin("GET", "/export.csv?type=bids")).body;
-  assert.match(csv, /500001/);
+  assert.match(csv, /180001/);
   await admin("POST", "/purge-personal");
   assert.doesNotMatch((await admin("GET", "/export.csv?type=bids")).body, /010-5555/);
   assert.equal((await a("GET", "/api/me")).status, 401, "삭제 후 재로그인 필요");
@@ -287,11 +287,11 @@ test("보안: 관리자 PIN, 잠금, PIN 변경 시 권한 해제, 기기 5개 �
   assert.equal(ok.isAdmin, true);
   assert.equal((await call("GET", "/api/admin/overview", null, { authorization: "Bearer " + ok.token })).status, 200);
   // PIN을 바꾸면 기존 관리자 로그인 무효
-  d.env = { ...d.env, ADMIN_PIN: "111111" };
+  d.env = { ...d.env, ADMIN_PIN: "211111" };
   assert.equal((await call("GET", "/api/admin/overview", null, { authorization: "Bearer " + ok.token })).status, 403);
   // 같은 사번 기기 5개까지만
   const toks = [];
-  for (let i = 0; i < 7; i++) { toks.push((await L({ emp: "555555", phone: "01055555555" })).body.token); await sleep(2); }
+  for (let i = 0; i < 7; i++) { toks.push((await L({ emp: "150555", phone: "01055555555" })).body.token); await sleep(2); }
   const alive = [];
   for (const t of toks) alive.push((await call("GET", "/api/me", null, { authorization: "Bearer " + t })).status);
   assert.deepEqual(alive, [401, 401, 200, 200, 200, 200, 200]);
@@ -338,7 +338,7 @@ test("라이브 경매: 등록, 순서, 손들기, 동시 손들기, 카운트�
   assert.deepEqual(st.live.queue.map((q) => q.name), ["야돈 피규어", "무선 청소기"]);
   assert.ok(st.live.at > 0, "방송 시각 기본값");
   // 웹 입찰은 막힘
-  const u1 = await login("111111"), u2 = await login("222222"), u3 = await login("333333");
+  const u1 = await login("211111"), u2 = await login("220222"), u3 = await login("230333");
   assert.equal((await u1("POST", "/api/bid", { itemId: a, amount: 30000 })).body.code, "live_only");
   // 방송 전에는 손들기 불가
   assert.equal((await u1("POST", "/api/live/bid", { itemId: a, amount: 30000 })).body.code, "off_air");
@@ -402,7 +402,7 @@ test("라이브: 채팅창 비우기 (입찰 기록은 그대로)", async () => 
   const { call, admin, login } = setup();
   const id = (await admin("POST", "/items", { no: 1, name: "테스트 물품", start: 10000, step: 1000, live: true })).body.id;
   await admin("POST", "/live", { a: "onair", on: true }); await admin("POST", "/live", { a: "next" }); await admin("POST", "/live", { a: "open" });
-  const u = await login("111111");
+  const u = await login("211111");
   await u("POST", "/api/live/chat", { text: "테스트" });
   assert.equal((await u("POST", "/api/live/bid", { itemId: id, amount: 10000 })).status, 200);
   assert.ok((await call("GET", "/api/live/chat")).body.msgs.length > 0);
@@ -416,7 +416,7 @@ test("라이브 초기화: 테스트 기록 지우고 방송 전 상태로", asy
   const id = (await admin("POST", "/items", { no: 1, name: "테스트 물품", start: 10000, step: 1000, live: true })).body.id;
   await admin("POST", "/live", { a: "settings", url: "https://youtu.be/abcDEF12345" });
   await admin("POST", "/live", { a: "onair", on: true }); await admin("POST", "/live", { a: "next" }); await admin("POST", "/live", { a: "open" });
-  const u = await login("111111");
+  const u = await login("211111");
   await u("POST", "/api/live/bid", { itemId: id, amount: 10000 });
   await admin("POST", "/live", { a: "countdown" }); await sleep(5200);
   assert.equal((await call("GET", "/api/state")).body.items[0].status, "sold");
@@ -431,11 +431,11 @@ test("라이브 초기화: 테스트 기록 지우고 방송 전 상태로", asy
 test("같은 회사 인터넷 주소에서 많은 사람이 한꺼번에 로그인해도 막히지 않음", async () => {
   const { call } = setup();
   let ok = 0;
-  for (let i = 0; i < 500; i++) if ((await call("POST", "/api/login", { emp: String(200000 + i), phone: "01012345678", agree: true })).status === 200) ok++;
+  for (let i = 0; i < 500; i++) if ((await call("POST", "/api/login", { emp: String(200001 + i), phone: "01012345678", agree: true })).status === 200) ok++;
   assert.equal(ok, 500);
   // 한 사번이 계속 시도하는 건 막음
   let blocked = false;
-  for (let i = 0; i < 25; i++) if ((await call("POST", "/api/login", { emp: "123456", phone: "01012345678", agree: true })).status === 429) blocked = true;
+  for (let i = 0; i < 25; i++) if ((await call("POST", "/api/login", { emp: "201234", phone: "01012345678", agree: true })).status === 429) blocked = true;
   assert.ok(blocked);
 });
 
@@ -459,7 +459,7 @@ test("부하 테스트 접속자 지우기: 010-0000 번호로 들어온 가짜 
   const { call, admin, login } = setup();
   const id = (await admin("POST", "/items", { no: 1, name: "라이브", start: 0, step: 1000, live: true })).body.id;
   for (const a of ["onair", "next", "open"]) await admin("POST", "/live", { a, on: true });
-  const real = await login("123456");
+  const real = await login("201234");
   await real("POST", "/api/live/chat", { text: "진짜 사람" });
   const f = await login("999001", "01000000001");
   await f("POST", "/api/live/chat", { text: "가짜" });
@@ -530,4 +530,32 @@ test("♥ 관심 있어요: 누르고 취소, 관리자 집계", async () => {
   assert.equal((await u("POST", "/api/wish", { itemId: id, like: false })).status, 200);
   w = (await admin("GET", "/overview")).body.items[0].wish;
   assert.equal(w.count, 1);
+});
+
+test("사번 양식 검사: 장난 입력은 막고, 가입 순서대로 명단", async () => {
+  const { call, admin } = setup();
+  const L = (emp) => call("POST", "/api/login", { emp, phone: "01012345678", agree: true });
+  for (const bad of ["123456", "000000", "111111", "222222", "654321", "121212", "450123", "260000"]) {
+    const r = await L(bad);
+    assert.equal(r.status, 400, bad);
+    assert.equal(r.body.error, "올바른 사번 양식이 아닙니다. 경매 담당자에게 문의 바랍니다.");
+  }
+  for (const ok of ["240022", "871321", "080001", "950255", "260001"]) assert.equal((await L(ok)).status, 200, ok);
+  const rows = (await admin("GET", "/roster")).body.rows.filter((r) => ["240022", "871321", "080001"].includes(r.emp));
+  assert.deepEqual(rows.map((r) => r.emp), ["240022", "871321", "080001"]);
+  assert.ok(rows[0].seq < rows[1].seq && rows[1].seq < rows[2].seq);
+});
+
+test("강퇴: 기록을 지우고 로그아웃, 관리자·낙찰자는 보호", async () => {
+  const { call, admin, login } = setup();
+  await admin("PUT", "/schedule", { startAt: Date.now() + 86400e3 });
+  const id = (await admin("POST", "/items", { no: 1, name: "A", start: 0, step: 1000, endAt: Date.now() + 2 * 86400e3 })).body.id;
+  const u = await login("231111");
+  assert.equal((await u("POST", "/api/wish", { itemId: id, like: true })).status, 200);
+  const r = (await admin("POST", "/kick", { emp: "231111" })).body;
+  assert.deepEqual(r.removed, ["231111"]);
+  assert.equal((await u("GET", "/api/me")).status, 401);
+  assert.equal((await admin("GET", "/overview")).body.items[0].wish.count, 0);
+  assert.ok(!(await admin("GET", "/roster")).body.rows.some((x) => x.emp === "231111"));
+  assert.deepEqual((await admin("POST", "/kick", { emp: "170962" })).body.removed, []);
 });
