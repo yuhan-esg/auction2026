@@ -643,10 +643,11 @@ function renderPromo() {
   // 방송 전: 가운데 정렬 큰 카운트다운 + 라이브 물품으로 내려가는 버튼
   // 온라인 경매 시작 전에는 '온라인 | 라이브' 두 칸을 한 박스에
   const sc = S.schedule, dual = sc.startAt && !started();
-  const liveCol = `<span class="lv-k"><i></i>${dual ? "라이브 경매" : "라이브 경매 예고"}</span>
+  const hm = (ms) => { const d = new Date(ms); return `${d.getHours()}:${pad(d.getMinutes())}`; };
+  const liveCol = `<span class="lv-k"><i></i>${dual ? `라이브 경매${lv.at ? ` · ${shortDay(lv.at)} ${hm(lv.at)}~` : ""}` : "라이브 경매 예고"}</span>
     ${dual ? "" : `<h3>라이브 방송으로도 만나요!</h3>`}
     <div class="lvb-cd" id="lvCd"><span class="lbl">방송까지</span><b data-k="d">0</b><span>일</span><b data-k="h">00</b><span>:</span><b data-k="m">00</b><span>:</span><b data-k="s">00</b></div>
-    <div class="lvb-when">${lv.at ? (dual ? `${shortDay(lv.at)} ${koTime(lv.at)} 사내 방송` : esc(fmtDTfull(lv.at))) : "방송 시간 미정"}</div>
+    ${dual ? "" : `<div class="lvb-when">${lv.at ? esc(fmtDTfull(lv.at)) : "방송 시간 미정"}</div>`}
     ${dual ? `<p class="dual-how"><i>방송을 보며 입찰하고,</i><br><i>5초 동안 더 입찰이 없으면 낙찰돼요.</i></p>` : ""}
     <button class="lvb-go" id="lvGo">라이브 방송 물품 보러가기 ↓</button>`;
   if (dual) {
@@ -654,9 +655,8 @@ function renderPromo() {
     el.innerHTML = `<div class="lv-promo lv-big lv-dual">
       ${wishOpen() ? `<div class="dual-t">🎁 마음에 드는 물품에 ♥를 눌러 주세요</div>` : ""}
       <div class="dual-row">
-        <div class="dual-c"><span class="lv-k k-web">온라인 경매</span>
+        <div class="dual-c"><span class="lv-k k-web">온라인 경매 · ${shortDay(sc.startAt)}${auctionEnd() > sc.startAt ? `~${shortDay(auctionEnd())}` : ""}</span>
           <div class="dual-dd">${dd === "D-DAY" ? "오늘 시작해요!" : `<span>시작까지</span><em>${dd}</em>`}</div>
-          <div class="lvb-when">${shortDay(sc.startAt)} ${koTime(sc.startAt)}${auctionEnd() > sc.startAt ? ` ~ ${shortDay(auctionEnd())}` : ""}</div>
           <p class="dual-how"><i>물품 상세페이지에서</i> <i>원하는 호가를 눌러 입찰하고,</i><br><i>마감 시각에 최고가가 낙찰돼요.</i></p>
           <button class="lvb-go" id="webGo">온라인 경매 물품 보러가기 ↓</button></div>
         <div class="dual-c">${liveCol}</div>
