@@ -451,7 +451,7 @@ function renderItem(app, id) {
     $("#hist").innerHTML = `<li class="empty">${it.wishCount ? `<b>${it.wishCount}명</b>이 이 물품에 관심 있어요 👀` : "아직 관심을 누른 사람이 없어요."}</li>`;
   } else
   $("#hist").innerHTML = !bids ? `<li class="empty">불러오는 중…</li>` : bids.length
-    ? bids.map((b, i) => `<li class="${i === 0 ? "top" : ""}"><span>${i === 0 ? (s.closed ? "🏆 " : "👑 ") : ""}${S.me && b.pid === S.me.pid ? `<b>나</b> (${esc(b.emp)})` : esc(b.emp)}</span><span>${won(b.amount)}</span><span style="color:var(--muted)">${fmtDT(b.at)}</span></li>`).join("")
+    ? bids.map((b, i) => `<li class="${i === 0 ? "top" : ""}"><span>${i === 0 ? (s.closed ? "🏆 " : "👑 ") : ""}${S.me && b.pid === S.me.pid ? `<b>나</b> (${esc(b.emp)})` : esc(b.emp)}</span><span>${won(b.amount)}</span><span style="color:var(--muted)">${(() => { const d = new Date(b.at); return `${d.getMonth() + 1}/${d.getDate()}`; })()}</span></li>`).join("")
     : `<li class="empty">${it.live ? "방송에서 손든 기록이 여기에 보여요." : "첫 입찰자가 되어 보세요!"}</li>`;
 
   const area = $("#bidArea");
@@ -647,7 +647,7 @@ function renderPromo() {
     ${dual ? "" : `<h3>라이브 방송으로도 만나요!</h3>`}
     <div class="lvb-cd" id="lvCd"><span class="lbl">방송까지</span><b data-k="d">0</b><span>일</span><b data-k="h">00</b><span>:</span><b data-k="m">00</b><span>:</span><b data-k="s">00</b></div>
     <div class="lvb-when">${lv.at ? (dual ? `${shortDay(lv.at)} ${koTime(lv.at)} 사내 방송` : esc(fmtDTfull(lv.at))) : "방송 시간 미정"}</div>
-    ${dual ? `<p class="dual-how"><i>방송을 보며 입찰하고,</i> <i>5초 동안 더 입찰이 없으면 낙찰돼요.</i></p>` : ""}
+    ${dual ? `<p class="dual-how"><i>방송을 보며 입찰하고,</i><br><i>5초 동안 더 입찰이 없으면 낙찰돼요.</i></p>` : ""}
     <button class="lvb-go" id="lvGo">라이브 방송 물품 보러가기 ↓</button>`;
   if (dual) {
     const dd = dday(sc.startAt);
@@ -657,7 +657,7 @@ function renderPromo() {
         <div class="dual-c"><span class="lv-k k-web">온라인 경매</span>
           <div class="dual-dd">${dd === "D-DAY" ? "오늘 시작해요!" : `<span>시작까지</span><em>${dd}</em>`}</div>
           <div class="lvb-when">${shortDay(sc.startAt)} ${koTime(sc.startAt)}${auctionEnd() > sc.startAt ? ` ~ ${shortDay(auctionEnd())}` : ""}</div>
-          <p class="dual-how"><i>물품 페이지에서 입찰하고,</i> <i>마감 시각에 최고가가 낙찰돼요.</i></p>
+          <p class="dual-how"><i>물품 상세페이지에서</i> <i>원하는 호가를 눌러 입찰하고,</i><br><i>마감 시각에 최고가가 낙찰돼요.</i></p>
           <button class="lvb-go" id="webGo">온라인 경매 물품 보러가기 ↓</button></div>
         <div class="dual-c">${liveCol}</div>
       </div></div>`;
