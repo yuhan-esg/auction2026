@@ -340,6 +340,13 @@ function startWhen(ms) {
   const d = new Date(ms), h = d.getHours(), m = d.getMinutes();
   return `${d.getMonth() + 1}월 ${d.getDate()}일(${"일월화수목금토"[d.getDay()]}) ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시${m ? ` ${m}분` : ""}`;
 }
+// 짧은 날짜·시각: 12.28(월) / 오전 8시, 낮 12시 30분
+const shortDay = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}.${pad(d.getDate())}(${"일월화수목금토"[d.getDay()]})`; };
+const koTime = (ms) => { const d = new Date(ms), h = d.getHours(), m = d.getMinutes(); return `${h < 12 ? "오전" : h === 12 ? "낮" : "오후"} ${h % 12 || 12}시${m ? ` ${m}분` : ""}`; };
+function auctionEnd() {
+  const ends = S.items.filter((i) => !i.live && i.endAt).map((i) => i.endAt);
+  return ends.length ? Math.max(...ends) : 0;
+}
 function periodText(startAt) {
   const day = (ms, y) => { const d = new Date(ms); return `${y ? d.getFullYear() + "." : ""}${pad(d.getMonth() + 1)}.${pad(d.getDate())}(${"일월화수목금토"[d.getDay()]})`; };
   const ends = S.items.filter((i) => !i.live && i.endAt).map((i) => i.endAt);
@@ -639,7 +646,8 @@ function renderPromo() {
   const liveCol = `<span class="lv-k"><i></i>${dual ? "라이브 경매" : "라이브 경매 예고"}</span>
     ${dual ? "" : `<h3>라이브 방송으로도 만나요!</h3>`}
     <div class="lvb-cd" id="lvCd"><span class="lbl">방송까지</span><b data-k="d">0</b><span>일</span><b data-k="h">00</b><span>:</span><b data-k="m">00</b><span>:</span><b data-k="s">00</b></div>
-    <div class="lvb-when">${lv.at ? esc(fmtDTfull(lv.at)) : "방송 시간 미정"}</div>
+    <div class="lvb-when">${lv.at ? (dual ? `${shortDay(lv.at)} ${koTime(lv.at)} 사내 방송` : esc(fmtDTfull(lv.at))) : "방송 시간 미정"}</div>
+    ${dual ? `<p class="dual-how"><i>방송을 보며 입찰하고,</i> <i>5초 동안 더 입찰이 없으면 낙찰돼요.</i></p>` : ""}
     <button class="lvb-go" id="lvGo">라이브 방송 물품 보러가기 ↓</button>`;
   if (dual) {
     const dd = dday(sc.startAt);
@@ -648,10 +656,13 @@ function renderPromo() {
       <div class="dual-row">
         <div class="dual-c"><span class="lv-k k-web">온라인 경매</span>
           <div class="dual-dd">${dd === "D-DAY" ? "오늘 시작해요!" : `<span>시작까지</span><em>${dd}</em>`}</div>
-          <div class="lvb-when">${periodText(sc.startAt)}</div></div>
+          <div class="lvb-when">${shortDay(sc.startAt)} ${koTime(sc.startAt)}${auctionEnd() > sc.startAt ? ` ~ ${shortDay(auctionEnd())}` : ""}</div>
+          <p class="dual-how"><i>물품 페이지에서 입찰하고,</i> <i>마감 시각에 최고가가 낙찰돼요.</i></p>
+          <button class="lvb-go" id="webGo">온라인 경매 물품 보러가기 ↓</button></div>
         <div class="dual-c">${liveCol}</div>
       </div></div>`;
   } else el.innerHTML = `<div class="lv-promo lv-big">${liveCol}</div>`;
+  if ($("#webGo")) $("#webGo").onclick = () => $("#filters").scrollIntoView({ behavior: "smooth", block: "start" });
   $("#lvGo").onclick = () => { const t = $("#liveSec"); if (t && !t.classList.contains("hidden")) t.scrollIntoView({ behavior: "smooth", block: "start" }); else { S.filter = "all"; render(); setTimeout(() => $("#liveSec")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); } };
   tickLive();
 }

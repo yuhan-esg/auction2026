@@ -938,3 +938,30 @@ a.btn.lv-go2,a.btn.lv-go2:visited{color:#fff;text-decoration:none;margin-top:12p
   .dual-c:first-child{padding-top:0}
   .dual-c:last-child{padding-bottom:4px}
 }
+/* 합친 배너: 설명 두 줄 넣고 높이는 그대로 */
+.lv-promo.lv-dual{gap:10px;padding:18px 20px 20px}
+.dual-t{font-size:21px}
+.dual-c{gap:7px}
+.dual-dd span{font-size:19px}
+.dual-dd em{font-size:38px}
+.lv-dual .lvb-cd b{font-size:32px}
+.lv-dual .lvb-cd .lbl{font-size:18px}
+.lv-dual .lvb-when{font-size:17px}
+.dual-how{margin:0;font-size:14.5px;line-height:1.55;opacity:.92;word-break:keep-all}
+.dual-how i{font-style:normal;display:inline-block}
+.lv-dual .lvb-go{margin-top:4px;padding:9px 22px;font-size:15px}
+@media (max-width:700px){
+  .dual-t{font-size:16px}
+  .dual-dd em{font-size:28px}
+  .lv-dual .lvb-cd b{font-size:26px}
+  .lv-dual .lvb-when{font-size:14.5px}
+  .dual-how{font-size:13px}
+}
+.lv-promo .dual-how{color:#f3efe2;opacity:1}
+/* PC: 두 칸의 줄(배지·숫자·날짜·설명) 높이를 나란히 맞춤 */
+@media (min-width:701px){
+  .lv-dual .dual-c{justify-content:flex-start}
+  .lv-dual .dual-dd,.lv-dual .lvb-cd{height:46px;align-items:center}
+  .lv-dual .lvb-cd b,.lv-dual .dual-dd em{line-height:1}
+}
+#filters{scroll-margin-top:86px}
