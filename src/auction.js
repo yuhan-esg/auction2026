@@ -1096,7 +1096,7 @@ export class Auction extends DurableObject {
           this.run(`DELETE FROM chat WHERE emp=?`, e);
           this.run(`DELETE FROM chat_mute WHERE emp=?`, e); this.run(`DELETE FROM members WHERE emp=?`, e);
           this.run(`DELETE FROM wishes WHERE emp=?`, e);
-          this.run(`DELETE FROM bids WHERE emp=? AND item_id IN (SELECT id FROM items WHERE settled_at IS NULL)`, e);
+          this.run(`DELETE FROM bids WHERE emp=?`, e); // 낙찰자가 아니므로 입찰 기록 전부 삭제 (끝난 물품의 미낙찰 기록 포함)
         }
         this.run(`DELETE FROM sessions WHERE phone LIKE '0100000%'`);
         this.audit(sess, "부하 테스트 접속자 삭제", null, `${emps.length}명`);
@@ -1106,21 +1106,22 @@ export class Auction extends DurableObject {
       }
       if (p === "/kick" && m === "POST") { // 강퇴: 이 사번의 로그인·관심·채팅·진행 중 입찰·가입 기록을 지움 (다시 들어오려면 새로 입력)
         const b = await request.json().catch(() => ({}));
-        const emps = [...new Set((Array.isArray(b.emps) ? b.emps : [b.emp]).map((e) => String(e || "")).filter((e) => /^\d{6}$/.test(e)))];
+        const emps = [...new Set((Array.isArray(b.emps) ? b.emps : [b.emp]).map((e) => String(e ?? "")).filter((e) => e))];
         if (!emps.length) return err(400, "강퇴할 사번이 없어요.");
         const admins = this.adminUsers();
         const skipped = [], done = [], pids = [];
         for (const e of emps) {
           if (admins.has(e) || e === sess.emp) { skipped.push(e); continue; }
-          const wonItems = this.items().filter((it) => it.settled_at && this.topBid(it.id, it.end_at)?.emp === e);
-          if (wonItems.length) { skipped.push(e); continue; } // 이미 낙찰된 사람은 결과가 바뀌므로 지우지 않음
+          const won = this.items().some((it) => it.settled_at && this.topBid(it.id, it.end_at)?.emp === e)
+            || this.first(`SELECT 1 AS x FROM items i JOIN bids b ON b.id=i.winner_bid_id WHERE b.emp=? LIMIT 1`, e);
+          if (won) { skipped.push(e); continue; } // 이미 낙찰된 사람은 결과가 바뀌므로 지우지 않음
           pids.push(...this.all(`SELECT DISTINCT pid FROM sessions WHERE emp=?`, e).map((r) => r.pid));
           this.run(`DELETE FROM sessions WHERE emp=?`, e);
           this.run(`DELETE FROM members WHERE emp=?`, e);
           this.run(`DELETE FROM wishes WHERE emp=?`, e);
           this.run(`DELETE FROM chat WHERE emp=?`, e);
           this.run(`DELETE FROM chat_mute WHERE emp=?`, e);
-          this.run(`DELETE FROM bids WHERE emp=? AND item_id IN (SELECT id FROM items WHERE settled_at IS NULL)`, e);
+          this.run(`DELETE FROM bids WHERE emp=?`, e); // 낙찰자가 아니므로 입찰 기록 전부 삭제 (끝난 물품의 미낙찰 기록 포함)
           done.push(e);
         }
         if (done.length) {
@@ -1202,7 +1203,7 @@ export class Auction extends DurableObject {
     const tops = {};
     for (const it of Object.values(items)) tops[it.id] = this.topBid(it.id, it.end_at);
     const people = new Map();
-    for (const r of this.all(`SELECT emp, first_at FROM members ORDER BY first_at ASC, emp ASC`)) people.set(r.emp, { emp: r.emp, phone: "", first: r.first_at });
+    for (const r of this.all(`SELECT emp, first_at FROM members ORDER BY first_at ASC, rowid ASC`)) people.set(r.emp, { emp: r.emp, phone: "", first: r.first_at });
     for (const r of this.all(`SELECT emp, phone, created_at FROM sessions ORDER BY created_at ASC`)) {
       const p = people.get(r.emp) || { emp: r.emp, phone: "", first: r.created_at };
       if (r.phone) p.phone = r.phone; people.set(r.emp, p);

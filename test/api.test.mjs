@@ -559,3 +559,17 @@ test("강퇴: 기록을 지우고 로그아웃, 관리자·낙찰자는 보호",
   assert.ok(!(await admin("GET", "/roster")).body.rows.some((x) => x.emp === "231111"));
   assert.deepEqual((await admin("POST", "/kick", { emp: "170962" })).body.removed, []);
 });
+
+test("강퇴: 끝난 물품에 진 입찰만 있던 사람도 명단에서 사라지고, 낙찰자는 남음", async () => {
+  const { admin, login, d } = setup();
+  const id = (await admin("POST", "/items", { no: 1, name: "A", start: 1000, step: 1000, endAt: Date.now() + 600 })).body.id;
+  const a = await login("231201"), b = await login("231202");
+  assert.equal((await a("POST", "/api/bid", { itemId: id, amount: 1000 })).status, 200);
+  assert.equal((await b("POST", "/api/bid", { itemId: id, amount: 2000 })).status, 200);
+  await sleep(700); await d.alarm();
+  assert.deepEqual((await admin("POST", "/kick", { emp: "231201" })).body.removed, ["231201"]);
+  assert.deepEqual((await admin("POST", "/kick", { emp: "231202" })).body.skipped, ["231202"]);
+  const rows = (await admin("GET", "/roster")).body.rows;
+  assert.ok(!rows.some((x) => x.emp === "231201"));
+  assert.ok(rows.some((x) => x.emp === "231202" && x.state === "won"));
+});

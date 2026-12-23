@@ -422,7 +422,8 @@ function drawRoster() {
     if (!(await modal({ title: `사번 ${e} 강퇴`, body: "이 사번의 로그인, 관심, 채팅, 진행 중인 입찰, 가입 기록을 지웁니다.\n바로 로그아웃되고, 다시 들어오려면 사번과 번호를 새로 입력해야 해요.\n이미 낙찰된 사람과 관리자는 지울 수 없어요.", ok: "강퇴", danger: true }))) return;
     try {
       const r = await api("/api/admin/kick", { method: "POST", body: JSON.stringify({ emp: e }) });
-      toast(r.removed.length ? `사번 ${e}를 강퇴했어요` : "관리자이거나 이미 낙찰된 사람이라 지우지 않았어요");
+      if (r.removed.length) { A.roster = (A.roster || []).filter((x) => x.emp !== e); drawRoster(); toast(`사번 ${e}를 강퇴했어요`); }
+      else toast("관리자이거나 이미 낙찰된 사람이라 지우지 않았어요");
       loadRoster();
     } catch (x) { toast(x.message); }
   }));
