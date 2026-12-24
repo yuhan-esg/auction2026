@@ -965,3 +965,23 @@ a.btn.lv-go2,a.btn.lv-go2:visited{color:#fff;text-decoration:none;margin-top:12p
   .lv-dual .lvb-cd b,.lv-dual .dual-dd em{line-height:1}
 }
 #filters{scroll-margin-top:86px}
+/* 기부자 소속 드롭다운 */
+.pickrow{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.pickrow input.t#f_donor{margin-top:0}
+.pickrow select.t{width:100%}
+.pickrow input.t{margin-top:6px;width:100%}
+@media (max-width:640px){.pickrow{grid-template-columns:1fr 1fr}}
+/* 관리자: 접었다 펴는 경매 일정 */
+details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary h3{margin:0}
+details.fold .fold-sum{font-size:13px;color:var(--muted)}
+details.fold .fold-ic{margin-left:auto;width:10px;height:10px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .2s;margin-right:4px}
+details.fold[open] .fold-ic{transform:rotate(-135deg)}
+details.fold[open]>summary{margin-bottom:8px}
+/* 관리자: 길게 눌러 순서 바꾸기 */
+#itbody tr[data-row]{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#itbody .grip{display:inline-block;color:var(--muted);margin-right:6px;font-size:15px;cursor:grab;vertical-align:middle}
+#itbody.dragmode{cursor:grabbing}
+#itbody tr.dragging{background:#fff8df;box-shadow:0 0 0 2px var(--green, #1f4d3a) inset;position:relative;z-index:2}
+#itbody tr.dragging td{opacity:.95}

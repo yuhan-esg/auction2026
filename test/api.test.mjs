@@ -573,3 +573,14 @@ test("강퇴: 끝난 물품에 진 입찰만 있던 사람도 명단에서 사�
   assert.ok(!rows.some((x) => x.emp === "231201"));
   assert.ok(rows.some((x) => x.emp === "231202" && x.state === "won"));
 });
+
+test("기부자 소속: 저장·수정되고 낙찰 CSV 사업(본)부·부서명·직위 칸에 나옴", async () => {
+  const { admin } = setup();
+  const id = (await admin("POST", "/items", { no: 1, name: "A", start: 1000, step: 1000, endAt: Date.now() + 86400e3, donor: "홍길동", donorDiv: "약품사업본부", donorDept: "영업기획팀", donorPos: "과장" })).body.id;
+  let it = (await admin("GET", "/overview")).body.items[0];
+  assert.deepEqual([it.donorDiv, it.donorDept, it.donorPos], ["약품사업본부", "영업기획팀", "과장"]);
+  await admin("PUT", "/items/" + id, { donorPos: "부장" });
+  it = (await admin("GET", "/overview")).body.items[0];
+  assert.equal(it.donorPos, "부장"); assert.equal(it.donorDept, "영업기획팀");
+  assert.match((await admin("GET", "/export.csv?type=winners")).body, /"1","","약품사업본부","영업기획팀","부장","홍길동","A"/);
+});

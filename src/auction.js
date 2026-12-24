@@ -125,7 +125,8 @@ export class Auction extends DurableObject {
     this.run(`CREATE TABLE IF NOT EXISTS members(emp TEXT PRIMARY KEY, first_at INTEGER)`);
     this.run(`INSERT OR IGNORE INTO members(emp, first_at) SELECT emp, MIN(created_at) FROM sessions GROUP BY emp`);
     this.run(`INSERT OR IGNORE INTO members(emp, first_at) SELECT emp, MIN(at) FROM bids GROUP BY emp`);
-    this.addColumn("chat", "tone", "TEXT"); // 매니저 안내 색: intro(물품 소개) | start | cd(카운트다운)
+    this.addColumn("chat", "tone", "TEXT");
+    for (const c of ["d_div", "d_dept", "d_pos"]) this.addColumn("items", c, "TEXT DEFAULT ''"); // 기부자 사업(본)부·부서명·직위 // 매니저 안내 색: intro(물품 소개) | start | cd(카운트다운)
     if (this.getSetting("live_at") === null) this.setSetting("live_at", LIVE_DEFAULT_AT);
   }
   addColumn(table, col, type) {
@@ -831,6 +832,7 @@ export class Auction extends DurableObject {
     if (need("name")) { out.name = String(b.name || "").trim().slice(0, 100); if (!out.name) throw new Error("물품명을 입력해 주세요."); }
     if (need("description")) out.description = String(b.description || "").slice(0, 3000);
     if (need("donor")) out.donor = String(b.donor || "").trim().slice(0, 60);
+    for (const [k, c] of [["donorDiv", "d_div"], ["donorDept", "d_dept"], ["donorPos", "d_pos"]]) if (need(k)) out[c] = String(b[k] || "").trim().slice(0, 40);
     if (need("start")) { out.start_price = int(b.start); if (!(out.start_price >= 0)) throw new Error("시작가를 확인해 주세요."); }
     if (Array.isArray(b.raises)) {
       const r = b.raises.map(int);
@@ -851,7 +853,7 @@ export class Auction extends DurableObject {
     const now = Date.now();
     const items = this.items().map((it) => {
       const s = this.summary(it, now);
-      s.donor = it.donor;
+      s.donor = it.donor; s.donorDiv = it.d_div || ""; s.donorDept = it.d_dept || ""; s.donorPos = it.d_pos || "";
       const top = this.topBid(it.id, it.end_at);
       const all = this.all(`SELECT amount FROM wishes WHERE item_id=? ORDER BY amount`, it.id).map((r) => r.amount);
       const ws = all.filter((a) => a > 0); // 평균 등은 금액을 남긴 사람만
@@ -897,6 +899,7 @@ export class Auction extends DurableObject {
         this.run(`INSERT INTO items(id,no,name,description,donor,start_price,step,raises,end_at,base_end_at,created_at,is_live,live_ord,live_state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           id, d.no, d.name, d.description, d.donor, d.start_price, d.step, d.raises, d.end_at, d.end_at, Date.now(),
           d.is_live ? 1 : 0, d.is_live ? this.nextLiveOrd() : null, d.is_live ? "wait" : null);
+        this.run(`UPDATE items SET d_div=?,d_dept=?,d_pos=? WHERE id=?`, d.d_div || "", d.d_dept || "", d.d_pos || "", id);
         this.audit(sess, "물품 등록", { no: d.no, name: d.name }, `시작가 ${d.start_price.toLocaleString("ko-KR")}원`);
         await this.afterItemChange();
         return json({ ok: true, id });
@@ -922,6 +925,7 @@ export class Auction extends DurableObject {
             merged.no, merged.name, merged.description, merged.donor, merged.start_price, merged.step, merged.raises ?? null, merged.end_at,
             reopen ? null : it.settled_at, reopen ? null : it.winner_bid_id, id);
           if (d.end_at) this.run(`UPDATE items SET base_end_at=end_at WHERE id=?`, id);
+          this.run(`UPDATE items SET d_div=?,d_dept=?,d_pos=? WHERE id=?`, merged.d_div || "", merged.d_dept || "", merged.d_pos || "", id);
           const ch = [];
           if (d.start_price !== undefined && d.start_price !== it.start_price) ch.push(`시작가 ${it.start_price.toLocaleString("ko-KR")}→${d.start_price.toLocaleString("ko-KR")}원`);
           if (d.end_at && d.end_at !== it.end_at) ch.push(`종료 시각 변경${reopen ? " (다시 진행)" : ""}`);
@@ -1284,7 +1288,7 @@ export class Auction extends DurableObject {
         const s = this.summary(it);
         const top = s.status === "sold" ? this.topBid(it.id, it.end_at) : null;
         const day = it.is_live ? (s.status === "sold" || s.status === "unsold" ? md(it.end_at) : "라이브") : md(it.end_at);
-        rows.push([it.no, "", "", "", "", it.donor || "", it.name, day, it.is_live ? "경매(라이브)" : "경매", "", "", it.start_price || 0, it.step || "",
+        rows.push([it.no, "", it.d_div || "", it.d_dept || "", it.d_pos || "", it.donor || "", it.name, day, it.is_live ? "경매(라이브)" : "경매", "", "", it.start_price || 0, it.step || "",
           top ? top.amount : s.status === "unsold" ? "유찰" : "진행중", "", (it.description || "").replace(/\s*\n\s*/g, " / "), "", "", top ? top.emp : "", top ? fmtPhone(top.phone) : ""]);
       }
     }

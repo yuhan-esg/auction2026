@@ -15,6 +15,49 @@ async function api(path, opts = {}) {
   return data;
 }
 
+
+/* 유한양행 메신저 조직도 기준 (2026.12) — 기부자 사업(본)부·부서·직위 고르기 */
+const ORG = {
+  "이사실": [], "공동부대표": [],
+  "경영관리본부": ["기획재정부문", "관리부문", "홍보실", "안전보건팀"],
+  "감사실": ["감사팀", "내부회계관리팀"],
+  "법무실": ["법무팀", "IP팀"],
+  "준법경영팀": [],
+  "ESG경영실": ["ESG1팀", "ESG2팀"],
+  "정보기술실": ["IT보안팀", "IT운영팀", "IT개발팀"],
+  "약품사업본부": ["종합병원사업부", "-Hospital1부", "-Hospital2부", "-Hospital3부", "-Hospital5부", "-Hospital6부", "일반병원사업부", "-Clinic1부", "-Clinic2부", "-Clinic3부",
+    "약국사업부", "-OTC영업1부", "-OTC영업2부", "-OTC마케팅팀", "-온라인마케팅팀", "마케팅부문", "-마케팅1팀", "-마케팅2팀", "-마케팅3팀", "-마케팅5팀", "-디지털마케팅팀", "-Immunology전담팀", "-항암제사업팀",
+    "약품관리부문", "-영업관리팀", "-영업기획팀", "-CS팀", "약무정책실", "-약무정책팀", "지점관리"],
+  "헬스케어사업부": ["헬스케어영업마케팅실", "퍼스널케어TFT", "프로바이오틱스TFT", "AHC마케팅팀", "AHC영업1부", "AHC영업2부", "Dental영업부"],
+  "해외사업부": ["CDMO사업실", "수출팀", "수입팀"],
+  "생산본부": ["생산부문", "품질경영실", "물류팀", "생산관리팀", "설비팀", "구매팀", "업무지원팀", "EHS팀", "오송공장건설조정TFT", "노조사무실"],
+  "R&D총괄": ["중앙연구소", "-R&DQA팀", "-연구운영팀", "-약물대사약동팀", "-바이오CMC팀", "-약리독성팀", "-의약공정부문", "-바이오신약부문", "-합성신약부문", "-제품제제부문", "-New Modality부문",
+    "R&D전략실", "-R&D전략팀", "-글로벌BD팀", "의약품개발실", "-의약품개발팀", "-의약품기획팀", "-라이센싱팀", "-헬스케어개발팀", "-프로바이오틱스개발팀",
+    "RA실", "-RA1팀", "-RA2팀", "PV실", "-PV팀", "임상의학본부", "-임상과학실", "-임상개발실", "-의학실"],
+};
+const POSITIONS = ["사장", "부사장", "전무", "상무", "이사대우부장", "부장", "과장", "과장대리", "사원", "수석연구원", "책임연구원", "선임연구원", "기사장", "선임기술원", "선임기사", "기사", "기원"];
+const OTHER = "__other";
+function pickOpts(list, ph) {
+  return `<option value="">${ph}</option>` + list.map((v) => { const sub = v.startsWith("-"); const n = sub ? v.slice(1) : v; return `<option value="${esc(n)}">${sub ? "\u3000└ " : ""}${esc(n)}</option>`; }).join("") + `<option value="${OTHER}">직접 입력</option>`;
+}
+function fillDept(val = "") {
+  const list = ORG[pickVal("f_div")] || [];
+  $("#f_dept").innerHTML = pickOpts(list, list.length || !pickVal("f_div") ? "부서명" : "(부서 없음)");
+  setPick("f_dept", val);
+}
+function setPick(id, val) {
+  const sel = $("#" + id), other = $("#" + id + "_t");
+  const has = !val || [...sel.options].some((o) => o.value === val && o.value !== OTHER);
+  sel.value = has ? val : OTHER; other.value = has ? "" : val; other.classList.toggle("hidden", has);
+}
+function pickVal(id) { const v = $("#" + id).value; return v === OTHER ? $("#" + id + "_t").value.trim() : v; }
+function bindPicks() {
+  for (const id of ["f_div", "f_dept", "f_pos"]) $("#" + id).addEventListener("change", () => {
+    const o = $("#" + id).value === OTHER; $("#" + id + "_t").classList.toggle("hidden", !o); if (o) $("#" + id + "_t").focus();
+    if (id === "f_div") fillDept();
+  });
+}
+
 /* ---------------- login ---------------- */
 function renderLogin(msg = "") {
   $("#alogout").classList.toggle("hidden", !A.me);
@@ -88,10 +131,11 @@ const statusText = (i) => (i.status === "sold" ? "낙찰완료" : i.status === "
 /* ---------------- items ---------------- */
 function defaultEnd() { const d = new Date(); d.setDate(d.getDate() + 7); d.setHours(18, 0, 0, 0); return d.getTime(); }
 function nextNo() { return (A.ov.items.reduce((m, x) => Math.max(m, x.no || 0), 0) || 0) + 1; }
+const foldOpen = () => { try { return localStorage.getItem("adm.sched") === "1"; } catch (e) { return false; } };
 function buildItems() {
   const sc = A.ov.schedule || {};
   $("#abody").innerHTML = `
-  <div class="panel" style="margin-bottom:16px"><h3 style="margin:0 0 4px">경매 일정</h3>
+  <details class="panel fold" id="schedFold" style="margin-bottom:16px" ${foldOpen() ? "open" : ""}><summary><h3>경매 일정</h3><span class="fold-sum">${sc.startAt ? `시작 ${esc(fmtDTfull(sc.startAt))}` : "시작 시각 없음"} · 연장 ${sc.extendSeconds ?? 30}초</span><span class="fold-ic" aria-hidden="true"></span></summary>
     <p style="font-size:13px;color:var(--muted);margin:0 0 6px">경매 시작 전까지는 입찰이 막히고 <b>희망가 접수</b>만 받아요.<br>시작 시각을 비워 두면 바로 입찰할 수 있어요.</p>
     <div class="row" style="align-items:flex-end;gap:18px">
       <div style="flex:1;min-width:260px"><label class="f" for="s_name" style="margin-top:4px">행사 이름 <span style="font-weight:400;color:var(--muted)">(브라우저 탭과 화면 제목에 쓰여요)</span></label><input class="t" id="s_name" maxlength="40" value="${esc(A.ov.eventName)}"></div>
@@ -107,7 +151,8 @@ function buildItems() {
     <textarea class="t" id="s_notice" rows="4" maxlength="1500">${esc(A.ov.notice || "")}</textarea>
     <div class="row" style="margin-top:6px"><button type="button" class="btn ghost sm" id="s_noticeReset">기본 안내로</button><span style="font-size:12px;color:var(--muted)">예) 담당자: 총무팀 홍길동 (내선 1234)</span></div>
     <div class="row" style="margin-top:10px"><button class="btn sm" id="s_save">일정 저장</button><span class="msg" id="s_msg"></span></div>
-  </div>`;
+  </details>`;
+  $("#schedFold").addEventListener("toggle", (e) => { try { localStorage.setItem("adm.sched", e.target.open ? "1" : "0"); } catch (x) {} });
   $("#abody").insertAdjacentHTML("beforeend", `
   <div class="panel" id="formPanel"><h3 style="margin:0 0 6px" id="ftitle">물품 등록</h3>
     <form id="ifm" class="formgrid" novalidate>
@@ -122,7 +167,12 @@ function buildItems() {
         <div class="row" style="margin-top:6px">${[[1000, 3000, 5000, 10000], [5000, 10000, 30000, 50000], [10000, 30000, 50000, 100000]].map((p) => `<button type="button" class="chip" data-preset="${p.join(",")}">${p.map(raiseLabel).join(" · ")}</button>`).join("")}</div>
         <div class="rwarn hidden" id="f_rwarn"><span></span><button type="button" class="btn sm" id="f_rrec">추천 금액 넣기</button></div></div>
       <div id="f_endbox"><label class="f" for="f_end">경매 종료 시각</label><input class="t" type="datetime-local" id="f_end"></div>
-      <div><label class="f" for="f_donor">기부자 (선택)</label><input class="t" id="f_donor" maxlength="60" placeholder="예) 경영지원팀 홍길동"></div>
+      <div class="full"><label class="f">기부자 (선택)</label><div class="pickrow">
+        <div><select class="t" id="f_div" aria-label="사업(본)부">${pickOpts(Object.keys(ORG), "사업(본)부")}</select><input class="t hidden" id="f_div_t" maxlength="40" placeholder="사업(본)부 입력"></div>
+        <div><select class="t" id="f_dept" aria-label="부서명"></select><input class="t hidden" id="f_dept_t" maxlength="40" placeholder="부서명 입력"></div>
+        <div><select class="t" id="f_pos" aria-label="직위">${pickOpts(POSITIONS, "직위")}</select><input class="t hidden" id="f_pos_t" maxlength="40" placeholder="직위 입력"></div>
+        <div><input class="t" id="f_donor" maxlength="60" placeholder="성명" aria-label="성명"></div>
+      </div></div>
       <div class="full"><label class="f" for="f_desc">상세 설명</label><textarea class="t" id="f_desc" rows="4" maxlength="3000" placeholder="상태, 구성품, 사이즈 등"></textarea></div>
       <div class="full"><label class="f" for="f_img">대표 사진 (썸네일 1장)</label><input type="file" id="f_img" accept="image/*"><img id="f_prev" class="imgprev hidden" alt=""><button type="button" class="btn ghost sm hidden" id="f_rmimg" style="margin-top:6px">사진 삭제</button></div>
       <div class="full"><label class="f" for="f_photos">상세 사진 (여러 장 선택 가능 · 상세페이지에 위에서부터 순서대로 표시 · 최대 30장)</label><input type="file" id="f_photos" accept="image/*" multiple><div class="plist" id="f_plist"></div></div>
@@ -181,6 +231,7 @@ function buildItems() {
   $("#f_rmimg").onclick = () => { A.form.img = null; A.form.imgChanged = true; showPrev(null); $("#f_img").value = ""; };
   $("#f_cancel").onclick = resetForm;
   $("#ifm").addEventListener("submit", saveItem);
+  bindPicks(); fillDept();
   $("#bulkBtn").onclick = async () => {
     const v = $("#bulkEnd").value; if (!v) return;
     const ms = new Date(v).getTime();
@@ -234,7 +285,7 @@ function toggleLiveForm() {
 function resetForm() {
   A.form = { id: null, img: null, imgChanged: false, photos: [], removed: [], photosChanged: false };
   renderPlist();
-  $("#ifm").reset(); $("#ftitle").textContent = "물품 등록"; $("#f_save").textContent = "등록하기"; $("#f_cancel").classList.add("hidden"); showPrev(null);
+  $("#ifm").reset(); for (const id of ["f_div_t", "f_dept_t", "f_pos_t"]) $("#" + id).classList.add("hidden"); fillDept(); $("#ftitle").textContent = "물품 등록"; $("#f_save").textContent = "등록하기"; $("#f_cancel").classList.add("hidden"); showPrev(null);
   $("#f_no").value = nextNo(); $("#f_start").value = "0"; setRaises([1000, 3000, 5000, 10000]); $("#f_end").value = toLocalInput(defaultEnd()); setMsg("");
   $("#f_live").checked = false; $("#f_step").value = "5,000"; toggleLiveForm();
 }
@@ -248,14 +299,14 @@ async function editItem(id) {
   }).catch(() => {});
   $("#f_no").value = it.no; $("#f_name").value = it.name; $("#f_start").value = Number(it.start).toLocaleString("ko-KR"); setRaises(it.raises);
   $("#f_live").checked = !!it.live; $("#f_step").value = Number(it.step).toLocaleString("ko-KR"); toggleLiveForm();
-  $("#f_end").value = toLocalInput(it.live ? defaultEnd() : it.endAt); $("#f_donor").value = it.donor || ""; $("#f_desc").value = it.description || ""; showPrev(A.form.img);
+  $("#f_end").value = toLocalInput(it.live ? defaultEnd() : it.endAt); $("#f_donor").value = it.donor || ""; setPick("f_div", it.donorDiv || ""); fillDept(it.donorDept || ""); setPick("f_pos", it.donorPos || ""); $("#f_desc").value = it.description || ""; showPrev(A.form.img);
   $("#ftitle").textContent = "물품 수정"; $("#f_save").textContent = "저장하기"; $("#f_cancel").classList.remove("hidden"); setMsg("");
   $("#formPanel").scrollIntoView({ behavior: "smooth" });
 }
 async function saveItem(e) {
   e.preventDefault();
   const n = (id) => Number(digits($("#" + id).value));
-  const data = { no: n("f_no"), name: $("#f_name").value.trim(), start: n("f_start"), raises: [0, 1, 2, 3].map((i) => n("f_r" + i)), endAt: new Date($("#f_end").value).getTime(), donor: $("#f_donor").value.trim(), description: $("#f_desc").value.trim() };
+  const data = { no: n("f_no"), name: $("#f_name").value.trim(), start: n("f_start"), raises: [0, 1, 2, 3].map((i) => n("f_r" + i)), endAt: new Date($("#f_end").value).getTime(), donor: $("#f_donor").value.trim(), donorDiv: pickVal("f_div"), donorDept: pickVal("f_dept"), donorPos: pickVal("f_pos"), description: $("#f_desc").value.trim() };
   if (!data.no) data.no = nextNo(); // 번호는 화면에 보이지 않고 등록 순서대로 자동으로 붙음
   if (A.form.id) delete data.no; // 수정할 때는 순서를 건드리지 않음 (순서는 표의 ▲▼로)
   if (!data.name) return setMsg("물품명을 입력해 주세요.", true);
@@ -301,12 +352,57 @@ async function saveItem(e) {
   } catch (er) { setMsg(er.message, true); }
   $("#f_save").disabled = false;
 }
+// 길게 눌러서 끌기 (마우스·터치 모두). 일반 물품과 라이브 물품은 각자 안에서만 옮겨져요
+function dragRows(tb, its) {
+  let st = null;
+  const rows = () => $$("tr[data-row]", tb);
+  const end = async (commit) => {
+    if (!st) return;
+    clearTimeout(st.timer);
+    const s = st; st = null;
+    document.removeEventListener("pointermove", onMove); document.removeEventListener("pointerup", onUp); document.removeEventListener("pointercancel", onCancel);
+    if (!s.on) return;
+    s.row.classList.remove("dragging"); tb.classList.remove("dragmode");
+    const ids = rows().map((r) => its[+r.dataset.row].id);
+    if (!commit || ids.every((id, i) => id === its[i].id)) { refreshItems(); return; }
+    try { await api("/api/admin/order", { method: "POST", body: JSON.stringify({ ids }) }); toast("순서를 바꿨어요"); } catch (e) { toast(e.message); }
+    await load(); refresh();
+  };
+  const onMove = (e) => {
+    if (!st) return;
+    if (!st.on) { if (Math.abs(e.clientY - st.y) > 8 || Math.abs(e.clientX - st.x) > 8) end(false); return; }
+    e.preventDefault();
+    const live = !!its[+st.row.dataset.row].live;
+    for (const r of rows()) {
+      if (r === st.row || !!its[+r.dataset.row].live !== live) continue;
+      const b = r.getBoundingClientRect();
+      if (e.clientY > b.top && e.clientY < b.bottom) {
+        const after = e.clientY > b.top + b.height / 2;
+        if (after && r.nextElementSibling !== st.row) r.after(st.row);
+        else if (!after && r.previousElementSibling !== st.row) r.before(st.row);
+        break;
+      }
+    }
+  };
+  const onUp = () => end(true), onCancel = () => end(false);
+  tb.onpointerdown = (e) => {
+    const row = e.target.closest("tr[data-row]");
+    if (!row || e.target.closest("button,a,input") || (e.pointerType === "mouse" && e.button !== 0)) return;
+    st = { row, x: e.clientX, y: e.clientY, on: false, timer: setTimeout(() => {
+      if (!st) return; st.on = true; row.classList.add("dragging"); tb.classList.add("dragmode");
+      try { navigator.vibrate?.(15); } catch (x) {}
+    }, 350) };
+    document.addEventListener("pointermove", onMove, { passive: false }); document.addEventListener("pointerup", onUp); document.addEventListener("pointercancel", onCancel);
+  };
+  tb.addEventListener("touchmove", (e) => { if (st?.on) e.preventDefault(); }, { passive: false });
+  tb.oncontextmenu = (e) => { if (st) e.preventDefault(); };
+}
 function refreshItems() {
   const tb = $("#itbody"); if (!tb) return;
   const its = A.ov.items;
   if (!its.length) { tb.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:20px">등록된 물품이 없습니다. 위에서 물품을 등록해 주세요.</td></tr>`; return; }
-  tb.innerHTML = its.map((it, i) => `<tr>
-    <td style="white-space:nowrap"><button class="btn ghost sm" data-mu="${i}" ${i && !!its[i - 1].live === !!it.live ? "" : "disabled"} aria-label="위로">▲</button> <button class="btn ghost sm" data-md="${i}" ${i < its.length - 1 && !!its[i + 1].live === !!it.live ? "" : "disabled"} aria-label="아래로">▼</button></td>
+  tb.innerHTML = its.map((it, i) => `<tr data-row="${i}" title="길게 눌러 끌면 순서를 바꿀 수 있어요">
+    <td style="white-space:nowrap"><span class="grip" aria-hidden="true">⠿</span><button class="btn ghost sm" data-mu="${i}" ${i && !!its[i - 1].live === !!it.live ? "" : "disabled"} aria-label="위로">▲</button> <button class="btn ghost sm" data-md="${i}" ${i < its.length - 1 && !!its[i + 1].live === !!it.live ? "" : "disabled"} aria-label="아래로">▼</button></td>
     <td>${imgUrl(it) ? `<img src="${imgUrl(it)}" alt="" style="width:48px;height:36px;object-fit:cover;border-radius:5px;display:block">` : "-"}</td>
     <td>${esc(it.name)}</td>
     <td class="num">${it.start ? won(it.start) : `<span style="color:var(--red)">미정</span>`}</td><td class="num">${it.top ? won(it.top.amount) : "-"}</td>
@@ -319,6 +415,7 @@ function refreshItems() {
     try { await api("/api/admin/order", { method: "POST", body: JSON.stringify({ ids }) }); await load(); refresh(); } catch (e) { toast(e.message); await load(); refresh(); }
   };
   $$("[data-mu]", tb).forEach((b) => (b.onclick = () => move(+b.dataset.mu, -1)));
+  dragRows(tb, its);
   $$("[data-md]", tb).forEach((b) => (b.onclick = () => move(+b.dataset.md, 1)));
   $$("[data-b]", tb).forEach((b) => (b.onclick = () => showBids(b.dataset.b)));
   $$("[data-w]", tb).forEach((b) => (b.onclick = () => showWishes(b.dataset.w)));
@@ -521,27 +618,13 @@ function drawLog() {
 
 /* ---------------- data ---------------- */
 function buildEtc() {
-  const hasSample = A.ov.items.some((i) => i.sample);
   $("#abody").innerHTML = `
-  <div class="panel"><h3 style="margin:0 0 6px">샘플 물품 (미리보기용)</h3>
-    <p style="font-size:14px;color:#3a433d;margin:0 0 12px">화면 확인용 <b>[샘플]</b> 물품을 원하는 개수와 상태로 넣어요.</p>
-    <div class="row">
-      <select class="t" id="smpN" style="width:auto">${[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map((n) => `<option value="${n}" ${n === 6 ? "selected" : ""}>${n}개</option>`).join("")}</select>
-      <select class="t" id="smpS" style="width:auto">
-        <option value="mix">상태: 골고루 섞어서</option><option value="ready">상태: 준비중 (입찰 없음)</option><option value="live">상태: 진행중 (입찰 있음)</option><option value="done">상태: 완료 (이미 낙찰)</option>
-      </select>
-      <button class="btn sm" id="seed">샘플 물품 넣기</button><button class="btn ghost sm" id="unseed" ${hasSample ? "" : "disabled"}>샘플 물품 삭제</button>
-    </div>
-    <div class="msg" id="seedMsg"></div></div>
-  <div class="panel" style="margin-top:16px"><h3 style="margin:0 0 6px">세부 자료 받기</h3>
+  <div class="panel"><h3 style="margin:0 0 6px">세부 자료 받기</h3>
     <p style="font-size:14px;color:#3a433d;margin:0 0 12px">전체 명단은 ‘데이터 관리’ 탭에서 받아요.<br>아래는 필요할 때만 쓰는 세부 자료예요.</p>
     <div class="row"><button class="btn ghost sm" data-dl="bids">전체 입찰 기록</button><button class="btn ghost sm" data-dl="wishes">희망가 기록</button><button class="btn ghost sm" data-dl="winners">물품별 낙찰 결과</button></div></div>
   <div class="panel" style="margin-top:16px"><h3 style="margin:0 0 6px">개인정보 삭제</h3>
     <p style="font-size:14px;color:#3a433d;margin:0 0 12px">낙찰 안내가 끝나면 수집한 휴대폰 번호를 모두 지워 주세요.<br>사번과 입찰 기록, 낙찰 결과는 남고 <b>번호만</b> 지워집니다.<br>참여자는 다시 로그인해야 합니다.</p>
     <button class="btn red sm" id="purge">휴대폰 번호 전체 삭제</button></div>
-  <div class="panel" style="margin-top:16px"><h3 style="margin:0 0 6px">부하 테스트 접속자 지우기</h3>
-    <p style="font-size:14px;color:#3a433d;margin:0 0 12px;line-height:1.7">부하 테스트 스크립트로 들어온 가짜 접속자(번호 010-0000-xxxx)의 로그인·채팅·희망가·진행 중 입찰을 지워요.<br>라이브 테스트였다면 먼저 ‘라이브 방송’ 탭의 <b>라이브 초기화</b>를 누른 뒤 이 버튼을 눌러 주세요.</p>
-    <button class="btn ghost sm" id="purgeLt">테스트 접속자 지우기</button></div>
   <div class="panel" style="margin-top:16px"><h3 style="margin:0 0 6px">전체 초기화</h3>
     <p style="font-size:14px;color:#3a433d;margin:0 0 12px">물품, 사진, 입찰 기록을 모두 지웁니다.<br>테스트를 마치고 실제 행사를 시작하기 전에 사용하세요.</p>
     <button class="btn red sm" id="reset">전체 초기화</button></div>`;
@@ -549,33 +632,6 @@ function buildEtc() {
   $$("[data-dl]").forEach((b) => (b.onclick = async () => {
     try { const blob = await api("/api/admin/export.csv?type=" + b.dataset.dl); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `경매_${NAMES[b.dataset.dl]}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); } catch (e) { toast(e.message); }
   }));
-  $("#seed").onclick = async () => {
-    const m = $("#seedMsg"); $("#seed").disabled = true;
-    try {
-      m.className = "msg"; m.textContent = "샘플 물품 만드는 중…";
-      const r = await api("/api/admin/samples", { method: "POST", body: JSON.stringify({ count: Number($("#smpN").value), status: $("#smpS").value }) });
-      const COLORS = [["#1f4d3a", "#2d6b52"], ["#8c5a32", "#b07a4b"], ["#b8322a", "#d4584f"], ["#3c508c", "#5a70b0"], ["#28282f", "#4a4a55"], ["#9678aa", "#b49cc6"], ["#46705a", "#6a947c"], ["#781e32", "#9e3a50"]];
-      let n = 0;
-      for (let i = 0; i < r.items.length; i++) {
-        const it = r.items[i], [c1, c2] = COLORS[(it.no + i) % COLORS.length], title = it.name.replace("[샘플] ", "");
-        m.textContent = `사진 넣는 중… ${++n}/${r.items.length}`;
-        await api(`/api/admin/items/${it.id}/image`, { method: "PUT", body: JSON.stringify({ dataUrl: sampleImg(900, 675, c1, c2, title, "대표 사진") }) });
-        for (const [k, sub] of [["제품 소개", "이런 제품이에요"], ["구성품", "함께 드리는 것"], ["상태", "실물 사진 자리"]].entries())
-          await api(`/api/admin/items/${it.id}/photos`, { method: "POST", body: JSON.stringify({ dataUrl: sampleImg(1000, 1300, k % 2 ? c2 : c1, k % 2 ? c1 : c2, `상세 사진 ${k + 1} · ${sub[0]}`, sub[1]) }) });
-      }
-      m.className = "msg ok"; m.textContent = `샘플 물품 ${r.items.length}개를 넣었습니다.`;
-      await load(); refresh(); $("#unseed").disabled = false;
-    } catch (e) { m.className = "msg err"; m.textContent = e.message; }
-    $("#seed").disabled = false;
-  };
-  $("#unseed").onclick = async () => {
-    if (!(await modal({ title: "샘플 물품 삭제", body: "[샘플] 물품과 그 입찰·사진 기록만 지웁니다.\n직접 등록한 물품은 그대로 남아요.", ok: "삭제", danger: true }))) return;
-    try { const r = await api("/api/admin/samples", { method: "DELETE" }); toast(`샘플 ${r.deleted}개를 삭제했습니다`); await load(); refresh(); $("#unseed").disabled = true; } catch (e) { toast(e.message); }
-  };
-  $("#purgeLt").onclick = async () => {
-    if (!(await modal({ title: "테스트 접속자 지우기", body: "부하 테스트로 들어온 가짜 접속자 기록을 지웁니다.\n실제 임직원 기록은 그대로 남아요.", ok: "지우기", danger: true }))) return;
-    try { const r = await api("/api/admin/purge-loadtest", { method: "POST" }); toast(`테스트 접속자 ${r.removed}명을 지웠습니다`); await load(); refresh(); } catch (e) { toast(e.message); }
-  };
   $("#purge").onclick = async () => {
     if (!(await modal({ title: "휴대폰 번호 전체 삭제", body: "모든 참여자의 휴대폰 번호를 삭제합니다.\n되돌릴 수 없습니다.\n먼저 ‘낙찰 결과’에서 낙찰 결과·참여자 명단 CSV를 받아 두세요.", ok: "삭제", danger: true }))) return;
     try { await api("/api/admin/purge-personal", { method: "POST" }); toast("삭제되었습니다"); await load(); refresh(); } catch (e) { toast(e.message); }
@@ -589,16 +645,6 @@ function buildEtc() {
 }
 
 /* ---------------- image ---------------- */
-function sampleImg(w, h, c1, c2, title, sub) {
-  const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d");
-  const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, c1); gr.addColorStop(1, c2); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  g.fillStyle = "rgba(255,255,255,.12)"; for (let i = 0; i < 6; i++) { g.beginPath(); g.arc(w * (0.1 + i * 0.18), h * 0.78, w * 0.16, 0, 7); g.fill(); }
-  g.strokeStyle = "rgba(255,255,255,.85)"; g.lineWidth = 4; g.strokeRect(36, 36, w - 72, h - 72);
-  g.fillStyle = "#fff"; g.font = `900 ${Math.round(w / 15)}px "Noto Sans KR", sans-serif`; g.textAlign = "center"; g.fillText(title, w / 2, h * 0.46);
-  g.font = `500 ${Math.round(w / 30)}px "Noto Sans KR", sans-serif`; g.fillText(sub, w / 2, h * 0.46 + w / 14);
-  g.font = `700 ${Math.round(w / 26)}px "Noto Sans KR", sans-serif`; g.fillStyle = "rgba(255,255,255,.7)"; g.textAlign = "right"; g.fillText("SAMPLE", w - 80, h - 80);
-  return c.toDataURL("image/jpeg", 0.82);
-}
 // tall=true: 상세 사진용 (가로 1000px 기준, 세로로 긴 이미지 허용)
 function compress(file, tall = false) {
   return new Promise((res, rej) => {
