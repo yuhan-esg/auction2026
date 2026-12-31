@@ -11,6 +11,7 @@ const S = {
 let conn = null;
 // 일정은 서버 시각 기준으로 매번 계산
 const started = () => !S.schedule.startAt || now() >= S.schedule.startAt;
+const liveDone = () => !!(S.live && !S.live.on && S.live.queue && S.live.queue.length && S.live.queue.every((q) => q.state === "sold" || q.state === "pass")); // 라이브 물품이 모두 낙찰·유찰로 끝남
 const wishOpen = () => !started() && (!S.schedule.wishEndAt || now() < S.schedule.wishEndAt);
 const now = () => Date.now() + S.offset;
 const maskEmp = (e) => (e ? e.slice(0, 2) + "**" + e.slice(4) : "");
@@ -222,7 +223,8 @@ function renderList(app) {
   const liveShown = S.filter === "all" ? liveRows : S.filter === "mine" ? liveRows.filter(([, s]) => s.pre && s.liked) : [];
   $("#liveSec").classList.toggle("hidden", !liveShown.length);
   if (liveShown.length) {
-    $("#liveSecWhen").textContent = S.live?.at ? `${startWhen(S.live.at)} 방송` : "";
+    $("#liveSec .sec-div b").textContent = liveDone() ? "🔴 라이브 경매 결과" : "🔴 라이브 경매 물품";
+    $("#liveSecWhen").textContent = liveDone() ? "" : S.live?.at ? `${startWhen(S.live.at)} 방송` : "";
     fillGrid($("#gridLive"), liveShown);
   }
 }
@@ -629,6 +631,7 @@ function renderPromo() {
   const sig = JSON.stringify([started(), S.schedule.startAt, S.schedule.startAt && dday(S.schedule.startAt), S.items.length, lv.on, lv.at, S.promoOpen, lv.queue, lv.item && [lv.item.id, lv.item.top && lv.item.top.amount, lv.item.ask], lv.viewers]);
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
+  if (liveDone()) { el.innerHTML = ""; return; } // 방송이 끝나면 예고 카드 숨김
   if (lv.on) {
     const it = lv.item;
     const closed = it && lv.phase === "closed";
